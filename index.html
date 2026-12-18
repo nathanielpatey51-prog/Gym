@@ -86,6 +86,14 @@ svg .val{fill:#EDEDED;font-size:11px;font-weight:600;font-family:inherit}
 .hist .row .s{text-align:right;font-variant-numeric:tabular-nums}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 96px);background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px;display:flex;gap:16px;align-items:center;font-size:14px;z-index:20;white-space:nowrap}
 .toast button{color:var(--accent);font-weight:600}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.actions .secondary{height:44px;color:var(--text2)}
+.group{font-size:12px;color:var(--muted);margin:8px 0 8px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:var(--pad);z-index:30}
+.dialog{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px var(--pad) var(--pad);width:100%;max-width:400px}
+.dialog h2{font-size:18px;font-weight:600;margin:0 0 6px}
+.dialog p{font-size:14px;color:var(--text2);margin:0 0 16px}
+.secondary.wide{width:100%;height:44px;margin-top:8px;color:var(--text2)}
 .auth{max-width:400px;margin:14vh auto 0;padding:0 var(--pad)}
 .auth .field{margin-bottom:12px}
 .auth .field input{font-size:16px}
@@ -171,17 +179,24 @@ function currentLabel() {
 function plan() {
   const t = todayISO(), label = currentLabel();
   const order = [...(S.templates[label] || [])];
-  for (const s of allSets()) if (s.workout_date === t && !order.includes(s.exercise)) order.push(s.exercise);
+  const extras = (S.extras?.date === t && S.extras.label === label) ? S.extras.items : [];
+  for (const x of extras) if (!order.includes(x.name)) {
+    const k = order.indexOf(x.before);
+    k >= 0 ? order.splice(k, 0, x.name) : order.push(x.name);
+  }
+  for (const s of allSets())
+    if (s.workout_date === t && s.session_label === label && !order.includes(s.exercise)) order.push(s.exercise);
+  const skips = S.skips?.date === t ? S.skips.names : [];
   const items = order.map(name => {
     const sess = sessionsFor(name);
     const today = sess.find(x => x.date === t)?.sets || [];
     const prev = [...sess].reverse().find(x => x.date < t) || null;
     const planned = Math.max(1, prev ? prev.sets.length : 2);
-    return {name, today, prev, planned, done: today.length >= planned};
+    return {name, today, prev, planned, done: today.length >= planned, skipped: skips.includes(name) && today.length < planned};
   });
   let next = null;
   if (S.focus?.date === t) next = items.find(i => i.name === S.focus.name) || null;
-  if (!next) next = items.find(i => !i.done) || null;
+  if (!next) next = items.find(i => !i.done && !i.skipped) || null;
   return {label, items, next};
 }
 
@@ -217,6 +232,7 @@ function bigCard(i) {
         <div class="stepper"><button id="rm" aria-label="One fewer rep">−</button><button class="val" id="rv" aria-label="Toggle half rep">${fmtReps(ui.reps)}</button><button id="rp" aria-label="One more rep">+</button></div></div>
     </div>
     <button class="primary" id="logBtn">Log set</button>
+    <div class="actions"><button class="secondary" id="busyBtn">Machine busy</button><button class="secondary" id="skipBtn">Skip</button></div>
   </div>`;
 }
 
@@ -224,8 +240,9 @@ function smallCard(i) {
   const meta = i.today.length ? `${fmtSets(i.today)} today`
     : i.prev ? `${fmtSets(i.prev.sets)} · ${fmtDate(i.prev.date)}` : 'No history yet';
   const right = i.done ? '<span class="tick"><span class="dot ok"></span>Done</span>'
+    : i.skipped ? '<span class="tick">Skipped</span>'
     : i.today.length ? `<span class="tick">${i.today.length} of ${i.planned}</span>` : '';
-  return `<button class="card small ${i.done ? 'done' : ''}" data-open="${esc(i.name)}">
+  return `<button class="card small ${i.done || i.skipped ? 'done' : ''}" data-open="${esc(i.name)}">
     <div class="grow"><div class="name">${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>${right}</button>`;
 }
 
@@ -233,9 +250,10 @@ function render() {
   const t = todayISO(), {label, items, next} = plan();
   currentNext = next;
   const done = items.filter(i => i.done).length;
+  const active = items.filter(i => !i.skipped || i.done).length;
   let h = `<div class="wrap"><header><div>
       <h1>Session ${esc(label)}</h1>
-      <div class="sub">${fmtDay(t)} · ${done} of ${items.length} done</div>
+      <div class="sub">${fmtDay(t)} · ${done} of ${active} done</div>
       <div class="seg">${['A','B'].map(l => `<button data-label="${l}" class="${l === label ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div><button class="status" id="sync">${statusHTML()}</button></header><div class="list">`;
   if (!items.length) h += `<div class="empty">No exercises saved for session ${esc(label)} yet.</div>`;
@@ -259,7 +277,66 @@ function bind() {
     $('#rm').onclick = () => { ui.reps = Math.max(0, ui.reps - 1); show(); };
     rv.onclick = () => { ui.reps = ui.reps % 1 ? Math.floor(ui.reps) : ui.reps + 0.5; show(); };
     $('#logBtn').onclick = () => logSet(currentNext);
+    $('#busyBtn').onclick = () => openBusy(currentNext);
+    $('#skipBtn').onclick = () => confirmSkip(currentNext);
   }
+}
+
+// ---------- machine busy / skip ----------
+function openBusy(i) {
+  if (!i) return;
+  document.querySelector('.sheet')?.remove();
+  const t = todayISO(), label = currentLabel(), other = label === 'A' ? 'B' : 'A';
+  const {items} = plan();
+  const inPlan = new Set(items.map(x => x.name));
+  const pool = (S.templates[other] || []).filter(n => !inPlan.has(n));
+  const later = items.filter(x => x.name !== i.name && !x.done);
+  const row = (name, meta) => `<button class="card small" data-pick="${esc(name)}"><div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div></button>`;
+  const lastMeta = name => { const p = sessionsFor(name).reverse().find(x => x.date < t); return p ? `${fmtSets(p.sets)} · ${fmtDate(p.date)}` : 'No history yet'; };
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.innerHTML = `<div class="wrap">
+    <header style="align-items:center"><div><h1>Machine busy</h1><div class="sub">Do something else first, then ${esc(i.name)}</div></div><button class="secondary" id="close">Close</button></header>
+    <p class="group">From session ${other}</p>
+    <div class="list">${pool.length ? pool.map(n => row(n, lastMeta(n))).join('') : `<div class="empty">Nothing left to borrow from session ${other}.</div>`}</div>
+    ${later.length ? `<p class="group">Later in this session</p><div class="list">${later.map(x => row(x.name, x.today.length ? `${fmtSets(x.today)} today` : lastMeta(x.name))).join('')}</div>` : ''}
+  </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#close').onclick = () => el.remove();
+  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+    const name = b.dataset.pick;
+    if (pool.includes(name)) {
+      if (!(S.extras?.date === t && S.extras.label === label)) S.extras = {date:t, label, items:[]};
+      S.extras.items.push({name, before:i.name});
+    }
+    if (S.skips?.date === t) S.skips.names = S.skips.names.filter(n => n !== name);
+    S.focus = {date:t, name}; ui.forName = null; save(); el.remove(); render();
+    requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
+  });
+}
+
+function confirmSkip(i) {
+  if (!i) return;
+  document.querySelector('.modal')?.remove();
+  const el = document.createElement('div');
+  el.className = 'modal';
+  el.innerHTML = `<div class="dialog">
+    <h2>Skip ${esc(i.name)}?</h2>
+    <p>Bit of a pussy move, that. Sure you want to bottle it?</p>
+    <button class="primary" id="stay">Fine, I'll do it</button>
+    <button class="secondary wide" id="doSkip">Skip it anyway</button>
+  </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#stay').onclick = () => el.remove();
+  el.onclick = e => { if (e.target === el) el.remove(); };
+  el.querySelector('#doSkip').onclick = () => {
+    const t = todayISO();
+    if (S.skips?.date !== t) S.skips = {date:t, names:[]};
+    if (!S.skips.names.includes(i.name)) S.skips.names.push(i.name);
+    if (S.focus?.name === i.name) S.focus = null;
+    ui.forName = null; save(); el.remove(); render();
+    requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
+  };
 }
 
 // ---------- logging ----------
@@ -474,6 +551,7 @@ function openDetail(name) {
   el.querySelector('#close').onclick = () => el.remove();
   const dn = el.querySelector('#doNext');
   if (dn) dn.onclick = () => {
+    if (S.skips?.date === t) S.skips.names = S.skips.names.filter(n => n !== name);
     S.focus = {date:t, name}; ui.forName = null; save(); el.remove(); render();
     requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
   };
