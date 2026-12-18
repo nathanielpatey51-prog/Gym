@@ -1219,17 +1219,38 @@ function openFoodPicker(q = '') {
   const used = {}; for (const r of S.foodLog) used[r.food_id] = r.eaten_at;
   const foods = [...S.foods].sort((a, b) => (used[b.id] || '').localeCompare(used[a.id] || '') || a.name.localeCompare(b.name));
   const el = sheet(`<header style="align-items:center"><h1>Add food</h1><button class="secondary" id="close">Close</button></header>
-    <input class="search" id="fq" placeholder="Search your foods" value="${esc(q)}" autocomplete="off">
+    <input class="search" id="fq" placeholder="Search foods, e.g. monster" value="${esc(q)}" autocomplete="off">
     <div class="actions two" style="margin:10px 0 14px"><button class="secondary" id="pScan">Scan barcode</button><button class="secondary" id="pNew">New food</button></div>
-    <div class="list" id="flist"></div>`);
+    <div class="list" id="flist"></div><div class="sec" id="offh" style="margin:18px 0 8px;font-size:13px;color:var(--text2)"></div><div class="list" id="olist"></div>`);
+  let offT, offRes = [], offQ = '';
+  const drawOff = () => {
+    const ol = el.querySelector('#olist'), h = el.querySelector('#offh'), s = el.querySelector('#fq').value.trim();
+    if (s.length < 3) { h.textContent = ''; ol.innerHTML = ''; return; }
+    if (offQ !== s) { h.textContent = 'Searching the food database…'; ol.innerHTML = ''; return; }
+    h.textContent = offRes.length ? 'From the food database' : 'Nothing in the food database either';
+    ol.innerHTML = offRes.map((f, i) => `<button class="card small" data-off="${i}"><div class="grow"><div class="name">${esc(f.name)}</div><div class="meta">${esc([f.brand, f.qty].filter(Boolean).join(' · '))}${f.brand || f.qty ? ' · ' : ''}${num(f.per100.kcal)} kcal${f.per100.protein != null ? ` · ${num(f.per100.protein, 1)} g protein` : ''} per 100 ${f.unit}</div></div></button>`).join('');
+    ol.querySelectorAll('[data-off]').forEach(b => b.onclick = () => {
+      const f = offRes[b.dataset.off], mine = f.barcode && S.foods.find(x => x.barcode === f.barcode);
+      if (mine) return openAmount(mine);
+      const {qty, ...food} = f; openFoodForm(food);
+    });
+  };
+  const lookOff = () => {
+    clearTimeout(offT); const s = el.querySelector('#fq').value.trim(); drawOff();
+    if (s.length < 3) return;
+    offT = setTimeout(async () => {
+      try { const res = await offSearch(s); if (el.querySelector('#fq').value.trim() === s) { offRes = res; offQ = s; drawOff(); } }
+      catch (e) { if (el.querySelector('#fq').value.trim() === s) { el.querySelector('#offh').textContent = navigator.onLine ? "Couldn't reach the food database" : 'Offline: only your foods'; } }
+    }, 550);
+  };
   const draw = () => {
     const s = el.querySelector('#fq').value.trim().toLowerCase();
     const list = foods.filter(f => !s || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(s)).slice(0, 60);
     el.querySelector('#flist').innerHTML = list.length ? list.map(f => `<button class="card small" data-food="${f.id}"><div class="grow"><div class="name">${esc(f.name)}</div><div class="meta">${esc(f.brand ? f.brand + ' · ' : '')}${f.unit === 'serving' ? `${num(f.per100?.kcal / 100)} kcal · ${num(f.per100?.protein / 100, 1)} g protein per serving` : `${num(f.per100?.kcal)} kcal · ${num(f.per100?.protein, 1)} g protein per 100 ${f.unit}`}</div></div>${used[f.id] ? `<span class="tick">${amtTxt(lastGrams(f), f.unit)}</span>` : ''}</button>`).join('')
-      : `<div class="empty">No match. Scan it or add it as a new food.</div>`;
+      : `<div class="empty">None of your foods match.</div>`;
     el.querySelectorAll('[data-food]').forEach(b => b.onclick = () => openAmount(S.foods.find(f => f.id === b.dataset.food)));
   };
-  el.querySelector('#fq').oninput = draw; draw();
+  el.querySelector('#fq').oninput = () => { draw(); lookOff(); }; draw(); lookOff();
   el.querySelector('#pScan').onclick = () => openScanner();
   el.querySelector('#pNew').onclick = () => openFoodForm({name:el.querySelector('#fq').value.trim()});
 }
@@ -1311,6 +1332,25 @@ async function openScanner() {
     await scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260, height:130}}, code => { stopScan(); gotCode(code); });
   } catch (e) { el.querySelector('#scanMsg').textContent = 'Camera not available here. Type the barcode number instead.'; }
 }
+// Open Food Facts product -> our food shape (per 100 g/ml)
+const OFF_FIELDS = 'code,product_name,brands,nutriments,serving_quantity,quantity';
+function offFood(p, code) {
+  const n = p.nutriments || {}, g = k => (typeof n[k] === 'number' ? n[k] : n[k] != null && n[k] !== '' && !isNaN(n[k]) ? Number(n[k]) : null);
+  const per100 = {}, put = (k, v, f = 1) => { if (v != null) per100[k] = Math.round(v * f * 100) / 100; };
+  put('kcal', g('energy-kcal_100g') ?? (g('energy_100g') != null ? g('energy_100g') / 4.184 : null)); put('protein', g('proteins_100g')); put('carbs', g('carbohydrates_100g'));
+  put('sugar', g('sugars_100g')); put('fat', g('fat_100g')); put('satfat', g('saturated-fat_100g')); put('fibre', g('fiber_100g'));
+  put('salt', g('salt_100g') ?? (g('sodium_100g') != null ? g('sodium_100g') * 2.5 : null));
+  const caf = g('caffeine_100g'); if (caf != null) put('caffeine_mg', caf > 1 ? caf : caf * 1000);
+  for (const [k, off, f] of [['vitc_mg','vitamin-c_100g',1000],['vitd_ug','vitamin-d_100g',1e6],['b12_ug','vitamin-b12_100g',1e6],['calcium_mg','calcium_100g',1000],['iron_mg','iron_100g',1000],['magnesium_mg','magnesium_100g',1000],['potassium_mg','potassium_100g',1000],['zinc_mg','zinc_100g',1000]]) put(k, g(off), f);
+  const ml = /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
+  return {name: p.product_name || 'Scanned food', brand: (p.brands || '').split(',')[0].trim() || null, barcode: code || p.code || null, source: 'openfoodfacts', per100, unit: ml ? 'ml' : 'g', usual_grams: Number(p.serving_quantity) || null, qty: p.quantity || ''};
+}
+async function offSearch(q) {
+  const url = `https://uk.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${OFF_FIELDS}`;
+  const d = await (await fetch(url)).json();
+  return (d.products || []).filter(p => p.product_name && p.nutriments && (p.nutriments['energy-kcal_100g'] != null || p.nutriments.energy_100g != null)).map(p => offFood(p));
+}
+
 async function gotCode(code) {
   code = String(code).replace(/\D/g, '');
   const mine = S.foods.find(f => f.barcode === code);
@@ -1319,17 +1359,7 @@ async function gotCode(code) {
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,nutriments,serving_quantity,quantity`);
     const d = await r.json();
-    if (d.status === 1 && d.product) {
-      const p = d.product, n = p.nutriments || {}, g = k => (typeof n[k] === 'number' ? n[k] : n[k] != null && !isNaN(n[k]) ? Number(n[k]) : null);
-      const per100 = {}, put = (k, v, f = 1) => { if (v != null) per100[k] = Math.round(v * f * 100) / 100; };
-      put('kcal', g('energy-kcal_100g') ?? (g('energy_100g') != null ? g('energy_100g') / 4.184 : null)); put('protein', g('proteins_100g')); put('carbs', g('carbohydrates_100g'));
-      put('sugar', g('sugars_100g')); put('fat', g('fat_100g')); put('satfat', g('saturated-fat_100g')); put('fibre', g('fiber_100g'));
-      put('salt', g('salt_100g') ?? (g('sodium_100g') != null ? g('sodium_100g') * 2.5 : null));
-      const caf = g('caffeine_100g'); if (caf != null) put('caffeine_mg', caf > 1 ? caf : caf * 1000);
-      for (const [k, off, f] of [['vitc_mg','vitamin-c_100g',1000],['vitd_ug','vitamin-d_100g',1e6],['b12_ug','vitamin-b12_100g',1e6],['calcium_mg','calcium_100g',1000],['iron_mg','iron_100g',1000],['magnesium_mg','magnesium_100g',1000],['potassium_mg','potassium_100g',1000],['zinc_mg','zinc_100g',1000]]) put(k, g(off), f);
-      const ml = /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
-      return openFoodForm({name: p.product_name || 'Scanned food', brand: (p.brands || '').split(',')[0] || null, barcode: code, source: 'openfoodfacts', per100, unit: ml ? 'ml' : 'g', usual_grams: Number(p.serving_quantity) || null});
-    }
+    if (d.status === 1 && d.product) return openFoodForm(offFood(d.product, code));
   } catch (e) { console.warn(e); }
   toast('Not found. Add it from the label.');
   openFoodForm({barcode: code});
