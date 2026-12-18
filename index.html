@@ -560,31 +560,36 @@ function openDetail(name) {
 // ---------- sign in ----------
 function showAuth(msg = '') {
   $('#app').innerHTML = `<div class="auth">
-    <h1>Gym</h1><p class="sub" style="margin-bottom:24px">Sign in to save your sessions.</p>
-    <div class="field"><label for="em">Email</label><input id="em" type="email" value="${esc(OWNER)}" autocomplete="username"></div>
-    <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <h1>Gym</h1><p class="sub" style="margin-bottom:24px">Enter your PIN</p>
+    <div class="field"><label for="pw">PIN</label><input id="pw" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" style="letter-spacing:.4em;font-size:24px;text-align:center"></div>
     <div class="msg" id="amsg">${esc(msg)}</div>
-    <button class="primary" id="signin">Sign in</button>
-    <div class="row2"><button class="secondary" id="signup">Create account</button>${S.history.length ? '<button class="secondary" id="skip">Use offline</button>' : ''}</div>
+    <button class="primary" id="signin">Unlock</button>
+    <div class="row2"><button class="secondary" id="signup">Set up PIN</button>${S.history.length ? '<button class="secondary" id="skip">Use offline</button>' : ''}</div>
   </div>`;
   const say = m => $('#amsg').textContent = m;
-  const creds = () => ({email:$('#em').value.trim(), password:$('#pw').value});
+  const pinPw = p => `gym-pin-${p}-nat`;
+  const creds = () => {
+    const pin = $('#pw').value.trim();
+    return /^\d{4,8}$/.test(pin) ? {email:OWNER, password:pinPw(pin)} : null;
+  };
+  $('#pw').focus();
+  $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#signin').click(); };
   $('#signin').onclick = async () => {
     if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
-    say('Signing in');
-    const {data, error} = await sb.auth.signInWithPassword(creds());
-    if (error) return say(/confirm/i.test(error.message) ? 'Confirm your email first. Check your inbox.' : error.message);
+    const c = creds(); if (!c) return say('PIN is 4 to 8 digits.');
+    say('Unlocking');
+    const {data, error} = await sb.auth.signInWithPassword(c);
+    if (error) return say(/confirm/i.test(error.message) ? 'Account not confirmed yet. Tell Claude and it can confirm it.' : 'Wrong PIN, or no PIN set up yet.');
     session = data.session; start();
   };
   $('#signup').onclick = async () => {
     if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
-    const c = creds();
-    if (c.password.length < 8) return say('Use a password of at least 8 characters.');
-    say('Creating account');
-    const {data, error} = await sb.auth.signUp({...c, options:{emailRedirectTo: location.origin + location.pathname}});
-    if (error) return say(error.message);
+    const c = creds(); if (!c) return say('Type a 4 to 8 digit PIN first, then tap Set up PIN.');
+    say('Setting up');
+    const {data, error} = await sb.auth.signUp(c);
+    if (error) return say(/rate limit/i.test(error.message) ? 'Too many tries for now. Wait a bit, or turn off email confirmation in Supabase.' : /registered/i.test(error.message) ? 'A PIN is already set up. Tap Unlock.' : error.message);
     if (data.session) { session = data.session; return start(); }
-    say('Check your inbox for a confirmation email, then come back and sign in.');
+    say('PIN saved. Tell Claude so it can confirm your account, then tap Unlock.');
   };
   $('#skip') && ($('#skip').onclick = () => start());
 }
