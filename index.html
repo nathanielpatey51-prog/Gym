@@ -131,6 +131,29 @@ select{width:100%;height:44px;background:var(--raised);border:1px solid var(--li
 .wbar span{display:block;height:100%;background:var(--accent);border-radius:4px}
 .wv{text-align:right;font-variant-numeric:tabular-nums}
 .wp{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;font-size:12px;color:var(--muted)}
+.pager button{font-size:13px;color:var(--text2);max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 0}
+.pager button:disabled{opacity:0}
+.sheet.in-right .wrap{animation:inR .22s ease-out}
+.sheet.in-left .wrap{animation:inL .22s ease-out}
+@keyframes inR{from{transform:translateX(28px);opacity:.3}to{transform:none;opacity:1}}
+@keyframes inL{from{transform:translateX(-28px);opacity:.3}to{transform:none;opacity:1}}
+.nudge{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:10px 12px;border-radius:var(--r-sm);background:rgba(79,124,247,.12);color:#C9D6FF;font-size:13px}
+.nudge button{color:var(--accent);font-weight:600;font-size:14px;flex:none}
+.noteline{font-size:12px;color:var(--muted);margin:6px 0 0}
+details.notes{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+details.notes summary{font-size:13px;color:var(--text2);cursor:pointer;padding:4px 0}
+details.notes textarea{width:100%;margin-top:8px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);font:inherit;font-size:16px;padding:10px;resize:vertical}
+.steprow{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);margin-top:10px}
+.steprow input{width:64px;height:36px;background:var(--raised);border:1px solid var(--line);border-radius:6px;text-align:center;font-size:16px}
+.bodywrap{margin:12px auto 4px;max-width:340px}
+.body [data-muscle]{cursor:pointer}
+.keyrow{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--text2);margin:4px 0 4px}
+.keyrow span{display:flex;align-items:center;gap:6px}
+.keyrow i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.keyrow i.blank{background:#2C2C2F;border:1px solid rgba(255,255,255,.12)}
+.mini{display:block;width:100%;text-align:left;padding:8px 0 4px;border-bottom:1px solid var(--line)}
+.minihead{display:flex;justify-content:space-between;font-size:14px}
 </style>
 </head>
 <body>
@@ -147,7 +170,8 @@ const SB_KEY = 'sb_publishable_jx5CL8c6DUCzUKHkNQv5FA_S0UvFgPX';
 const OWNER = 'nathanielpatey51@gmail.com';
 const REST_MS = 3 * 60 * 1000;
 const STORE = 'gym_v1';
-const MUSCLES = ['Chest','Back','Shoulders','Biceps','Triceps','Quads','Hamstrings','Glutes','Calves','Abs'];
+const MUSCLES = ['Upper chest','Chest','Front delts','Side delts','Rear delts','Traps','Upper back','Lats','Biceps','Triceps','Forearms','Abs','Glutes','Quads','Hamstrings','Calves'];
+const NUDGE_REPS = 9;
 const LINE_COLOURS = ['#4F7CF7','#2DD4BF','#F59E0B','#F472B6','#A78BFA','#94A3B8'];
 
 const $ = s => document.querySelector(s);
@@ -173,6 +197,25 @@ let ui = {forName:null, load:'', reps:8};
 // ---------- data helpers ----------
 const loadDisplay = s => s.load_unit === 'kg' ? `${s.load_text} kg` : s.load_text;
 const exInfo = name => S.exercises.find(e => e.name === name);
+
+// Next load up: one level, one step of kg (2.5 unless set), or the next pin.
+function stepUp(set, info) {
+  if (set.load_unit === 'level' && set.load_value != null) return {text:'L' + (set.load_value + 1)};
+  if (set.load_unit === 'kg' && set.load_value != null) {
+    const v = Math.round((set.load_value + Number(info?.load_step || 2.5)) * 100) / 100;
+    return {text:String(v)};
+  }
+  return {text:null};
+}
+
+const fmtMins = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`; };
+function timingTxt(t) {
+  const times = allSets().filter(s => s.workout_date === t && s.logged_at).map(s => Date.parse(s.logged_at)).sort((a, b) => a - b);
+  if (times.length < 2) return '';
+  const rests = times.slice(1).map((x, k) => x - times[k]);
+  const avg = rests.reduce((a, b) => a + b, 0) / rests.length;
+  return ` · ${fmtMins(times.at(-1) - times[0])} · rest avg ${fmtClock(avg)}`;
+}
 
 function parseLoad(t) {
   t = t.trim();
@@ -283,11 +326,18 @@ function bigCard(i) {
   const unit = exInfo(i.name)?.default_unit;
   const lbl = unit === 'kg' ? 'Weight (kg)' : unit === 'level' ? 'Level' : 'Load';
   const setTxt = n > i.planned ? `extra set ${n}` : `set ${n} of ${i.planned}`;
+  const ref = i.today.at(-1) || i.prev?.sets[n - 1] || i.prev?.sets.at(-1);
+  const up = ref && ref.reps >= NUDGE_REPS ? stepUp(ref, exInfo(i.name)) : null;
+  const nudge = up && ui.load === ref.load_text
+    ? `<div class="nudge"><span>Hit ${fmtReps(ref.reps)} ${i.today.length ? 'on your last set' : 'last time'}. ${up.text ? `Try ${esc(up.text)}` : 'Try the next pin up'}</span>${up.text ? '<button id="useNudge">Use</button>' : ''}</div>` : '';
+  const note = exInfo(i.name)?.notes;
   return `<div class="card next" id="nextCard">
     <div class="toprow"><span class="eyebrow">Up next · ${setTxt}</span><button class="link" data-open="${esc(i.name)}">Progress</button></div>
     <h2>${esc(i.name)}</h2>
     <p class="last">${i.prev ? `Last time ${esc(fmtSets(i.prev.sets))} · ${fmtDate(i.prev.date)}` : 'First time logging this'}</p>
+    ${note ? `<p class="noteline">Note: ${esc(note)}</p>` : ''}
     ${i.today.length ? `<div class="chips">${i.today.map(chipHTML).join('')}<span class="hint">Tap a set to remove it</span></div>` : ''}
+    ${nudge}
     <div class="inputs">
       <div class="field"><label for="load">${lbl}</label>
         <input id="load" value="${esc(ui.load)}" inputmode="${unit === 'kg' ? 'decimal' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"></div>
@@ -321,7 +371,7 @@ function render() {
   const active = items.filter(i => !i.skipped).length;
   let h = `<div class="wrap"><header><div>
       <h1>Session ${esc(label)}</h1>
-      <div class="sub">${fmtDay(t)} · ${done} of ${active} done</div>
+      <div class="sub">${fmtDay(t)} · ${done} of ${active} done${timingTxt(t)}</div>
       <div class="headrow"><div class="seg">${['A','B'].map(l => `<button data-label="${l}" class="${l === label ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${dayChanged() ? '<button class="link" id="resetOrder">Reset order</button>' : ''}</div>
     </div><div class="headright"><button class="status" id="sync">${statusHTML()}</button><button class="secondary small" id="musclesBtn">Muscles</button></div></header><div class="list">`;
@@ -354,6 +404,11 @@ function bind() {
     $('#rm').onclick = () => { ui.reps = Math.max(0, ui.reps - 1); show(); };
     rv.onclick = () => { ui.reps = ui.reps % 1 ? Math.floor(ui.reps) : ui.reps + 0.5; show(); };
     $('#logBtn').onclick = () => logSet(currentNext);
+    const un = $('#useNudge');
+    if (un) un.onclick = () => {
+      const ref = currentNext.today.at(-1) || currentNext.prev?.sets[currentNext.today.length] || currentNext.prev?.sets.at(-1);
+      ui.load = stepUp(ref, exInfo(currentNext.name)).text; render();
+    };
     $('#laterBtn').onclick = () => doLater(currentNext);
     $('#swapBtn').onclick = () => openPicker('swap', currentNext);
     $('#skipBtn').onclick = () => confirmSkip(currentNext);
@@ -482,7 +537,7 @@ function logSet(i) {
   unlockAudio();
   const setNo = Math.max(0, ...i.today.map(s => s.set_number)) + 1;
   const rec = {client_id:crypto.randomUUID(), workout_date:todayISO(), session_label:currentLabel(),
-    exercise:i.name, exercise_id:exInfo(i.name)?.id ?? null, set_number:setNo, ...L, reps:ui.reps};
+    exercise:i.name, exercise_id:exInfo(i.name)?.id ?? null, set_number:setNo, ...L, reps:ui.reps, logged_at:new Date().toISOString()};
   S.pending.push(rec);
   if (S.focus?.name === i.name && i.today.length + 1 >= i.planned) S.focus = null;
   ui.forName = null;
@@ -529,6 +584,11 @@ async function syncExercises() {
     for (const p of S.pending) if (p.exercise === e.name) p.exercise_id = e.id;
     save();
   }
+  for (const e of S.exercises.filter(x => x.dirty && x.id != null)) {
+    const {error} = await sb.from('exercises').update({notes:e.notes || null, load_step:e.load_step ?? null}).eq('id', e.id);
+    if (error) throw error;
+    delete e.dirty; save();
+  }
 }
 
 async function sync() {
@@ -557,7 +617,7 @@ async function sync() {
       if (exId == null) continue;
       const {error} = await sb.from('sets').upsert({
         client_id:rec.client_id, workout_id:wid, exercise_id:exId, set_number:rec.set_number,
-        load_text:rec.load_text, load_value:rec.load_value, load_unit:rec.load_unit, reps:rec.reps
+        load_text:rec.load_text, load_value:rec.load_value, load_unit:rec.load_unit, reps:rec.reps, logged_at:rec.logged_at ?? null
       }, {onConflict:'client_id', ignoreDuplicates:true});
       if (error) throw error;
       S.pending = S.pending.filter(s => s.client_id !== rec.client_id);
@@ -571,14 +631,15 @@ async function sync() {
 async function fetchAll() {
   if (!sb || !session || !navigator.onLine) return;
   const [ex, tp, log] = await Promise.all([
-    sb.from('exercises').select('id,name,default_unit,primary_muscle,secondary_muscles').order('id'),
+    sb.from('exercises').select('id,name,default_unit,primary_muscle,secondary_muscles,notes,load_step').order('id'),
     sb.from('session_templates').select('session_label,position,exercises(name)').order('position'),
     sb.from('set_log').select('*').order('workout_date').order('set_number')
   ]);
   const err = ex.error || tp.error || log.error;
   if (err) throw err;
   const local = S.exercises.filter(e => e.id == null && !ex.data.some(x => x.name === e.name));
-  S.exercises = [...ex.data, ...local];
+  const dirty = Object.fromEntries(S.exercises.filter(e => e.dirty).map(e => [e.name, e]));
+  S.exercises = [...ex.data.map(e => dirty[e.name] ? {...e, notes:dirty[e.name].notes, load_step:dirty[e.name].load_step, dirty:true} : e), ...local];
   S.templates = {};
   for (const r of tp.data) (S.templates[r.session_label] ??= []).push(r.exercises.name);
   S.history = log.data.map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)}));
@@ -700,10 +761,67 @@ function multiChartSVG(series, dates) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Change over time by exercise">${g}</svg>`;
 }
 
+// Simple front and back body outline. Each muscle is a set of shapes keyed by name.
+// fill(name) returns {c: colour, o: opacity} or null for blank.
+function bodySVG(fill, labels = true) {
+  const BASE = '#232325', EDGE = 'rgba(255,255,255,.07)', BLANK = '#2C2C2F';
+  const mirror = (shape) => shape.replace(/data-x="([\d.]+)"/g, (_, x) => `data-x="${160 - Number(x)}"`);
+  const E = (cx, cy, rx, ry, rot = 0) => [
+    `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${rot} ${cx} ${cy})"/>`,
+    `<ellipse cx="${160 - cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${-rot} ${160 - cx} ${cy})"/>`
+  ].join('');
+  const P = d => {
+    const m = d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x, y) => `${(160 - Number(x)).toFixed(1)},${y}`);
+    return `<path d="${d}"/><path d="${m}"/>`;
+  };
+  const silhouette = `
+    <circle cx="80" cy="26" r="15"/>
+    <rect x="72" y="38" width="16" height="14" rx="4"/>
+    <path d="M46,54 Q80,46 114,54 Q126,58 128,70 L132,122 Q134,150 136,176 Q138,190 132,192 Q126,190 124,176 L118,126 L116,100 Q114,140 112,176 L110,186 Q114,240 108,262 Q108,276 104,300 Q102,330 98,340 L88,340 Q86,320 86,300 Q84,280 84,262 L82,200 L78,200 L76,262 Q76,280 74,300 Q74,320 72,340 L62,340 Q58,330 56,300 Q52,276 52,262 Q46,240 50,186 L48,176 Q46,140 44,100 L42,126 L36,176 Q34,190 28,192 Q22,190 24,176 Q26,150 28,122 L32,70 Q34,58 46,54 Z"/>`;
+  const front = {
+    'Traps': P('M72,50 L60,56 L72,60 Z'),
+    'Front delts': E(48, 66, 8, 11, 15),
+    'Side delts': E(37, 70, 6, 12, 10),
+    'Upper chest': P('M54,64 Q66,60 78,63 L78,74 Q64,76 54,72 Z'),
+    'Chest': P('M53,74 Q66,78 78,76 L78,94 Q64,100 54,92 Q50,84 53,74 Z'),
+    'Biceps': E(35, 96, 6.5, 17, 6),
+    'Forearms': E(30, 146, 6, 20, 6),
+    'Abs': '<rect x="68" y="100" width="24" height="68" rx="7"/>',
+    'Quads': E(66, 222, 12, 36, -3),
+    'Calves': E(65, 296, 7, 24, -2),
+  };
+  const back = {
+    'Traps': '<path d="M80,46 L60,58 L70,66 L80,100 L90,66 L100,58 Z"/>',
+    'Rear delts': E(48, 66, 8, 10, -10),
+    'Side delts': E(37, 70, 6, 12, 10),
+    'Upper back': P('M56,70 L70,68 L78,98 Q66,96 56,88 Z'),
+    'Lats': P('M52,90 Q66,100 78,102 L78,128 Q66,140 58,150 Q50,124 52,90 Z'),
+    'Triceps': E(35, 96, 6.5, 17, 6),
+    'Forearms': E(30, 146, 6, 20, 6),
+    'Glutes': E(67, 186, 13, 14, 0),
+    'Hamstrings': E(66, 232, 11, 30, -3),
+    'Calves': E(65, 294, 9, 24, -2),
+  };
+  const draw = (map, dx, title) => {
+    let g = `<g transform="translate(${dx},0)"><g fill="${BASE}" stroke="${EDGE}">${silhouette}</g>`;
+    for (const [name, shapes] of Object.entries(map)) {
+      const f = fill(name);
+      g += `<g data-muscle="${name}" fill="${f ? f.c : BLANK}" fill-opacity="${f ? f.o : 1}" stroke="rgba(0,0,0,.35)" stroke-width="1">${shapes}</g>`;
+    }
+    if (labels) g += `<text x="80" y="358" text-anchor="middle" class="ax">${title}</text>`;
+    return g + '</g>';
+  };
+  return `<svg viewBox="0 0 340 366" width="100%" class="body" role="img" aria-label="Body diagram">${draw(front, 0, 'Front')}${draw(back, 180, 'Back')}</svg>`;
+}
+
 // ---------- progress for one exercise ----------
-function openDetail(name) {
-  document.querySelector('.sheet')?.remove();
+// list = the exercises you can swipe through (today's order, or a muscle's exercises).
+function openDetail(name, list, dir = 0) {
+  document.querySelectorAll('.sheet.detail').forEach(x => x.remove());
   const t = todayISO();
+  list = list && list.includes(name) ? list : plan().items.map(x => x.name);
+  if (!list.includes(name)) list = [name];
+  const idx = list.indexOf(name);
   const {sess, numeric, pts} = scorer(name);
   const fmtV = v => numeric ? v.toFixed(1) : `${fmtReps(v)} reps`;
   const pct = (a, b) => pctTxt((a - b) / b * 100);
@@ -714,14 +832,14 @@ function openDetail(name) {
     if (pts.length > 2) delta += ` · ${pct(last.v, first.v)} vs ${fmtDate(first.date)}`;
   }
   const info = exInfo(name);
-  const {items} = plan();
-  const item = items.find(x => x.name === name);
+  const item = plan().items.find(x => x.name === name);
   const isNext = currentNext?.name === name;
   const todaySets = item?.today || sessionsFor(name).find(x => x.date === t)?.sets || [];
   const el = document.createElement('div');
-  el.className = 'sheet';
+  el.className = `sheet detail${dir ? (dir > 0 ? ' in-right' : ' in-left') : ''}`;
   el.innerHTML = `<div class="wrap">
-    <header style="align-items:center"><div><h1>${esc(name)}</h1>${info?.primary_muscle ? `<div class="sub">${esc(info.primary_muscle)}${info.secondary_muscles?.length ? ` · also ${esc(info.secondary_muscles.join(', '))}` : ''}</div>` : ''}</div><button class="secondary" id="close">Close</button></header>
+    <header style="align-items:center"><div style="min-width:0"><h1>${esc(name)}</h1>${info?.primary_muscle ? `<div class="sub">${esc(info.primary_muscle)}${info.secondary_muscles?.length ? ` · also ${esc(info.secondary_muscles.join(', '))}` : ''}</div>` : ''}</div><button class="secondary" id="close">Close</button></header>
+    ${list.length > 1 ? `<div class="pager"><button id="pgPrev" ${idx ? '' : 'disabled'} aria-label="Previous exercise">‹ ${idx ? esc(list[idx - 1]) : ''}</button><span>${idx + 1} of ${list.length}</span><button id="pgNext" ${idx < list.length - 1 ? '' : 'disabled'} aria-label="Next exercise">${idx < list.length - 1 ? esc(list[idx + 1]) : ''} ›</button></div>` : ''}
     <div class="card chartcard">${pts.length ? `
       <p class="metric">${numeric ? 'Strength score, best set' : 'Reps, best set'}</p>
       <div class="bigval">${fmtV(pts.at(-1).v)}</div>
@@ -735,10 +853,30 @@ function openDetail(name) {
     ${todaySets.length ? `<p class="group">Today · tap a set to remove it</p><div class="chips">${todaySets.map(chipHTML).join('')}</div>` : ''}
     ${isNext ? '' : `<button class="primary" id="doNext" style="margin-top:12px">${item?.skipped ? 'Unskip and do this next' : 'Do this next'}</button>`}
     <div class="hist">${[...sess].reverse().map(x => `<div class="row"><span class="d">${fmtDate(x.date)}${x.label ? ` · ${esc(x.label)}` : ''}</span><span class="s">${esc(fmtSets(x.sets))}</span></div>`).join('')}</div>
+    <details class="notes" ${info?.notes ? 'open' : ''}><summary>Machine notes</summary>
+      <textarea id="exNote" rows="2" placeholder="Seat height, which machine, pin setup">${esc(info?.notes || '')}</textarea>
+      ${info?.default_unit === 'kg' ? `<label class="steprow">Step up by <input id="exStep" inputmode="decimal" value="${esc(info?.load_step ?? 2.5)}"> kg when you hit ${NUDGE_REPS} reps</label>` : ''}
+    </details>
   </div>`;
   document.body.appendChild(el);
+  const go = k => { if (k >= 0 && k < list.length) openDetail(list[k], list, k > idx ? 1 : -1); };
   el.querySelector('#close').onclick = () => el.remove();
+  el.querySelector('#pgPrev')?.addEventListener('click', () => go(idx - 1));
+  el.querySelector('#pgNext')?.addEventListener('click', () => go(idx + 1));
+  let sx = 0, sy = 0;
+  el.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, {passive:true});
+  el.addEventListener('touchend', e => {
+    if (e.target.closest('textarea,input')) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? idx + 1 : idx - 1);
+  });
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { el.remove(); confirmDelete(b.dataset.del); });
+  const saveEx = patch => {
+    const e = exInfo(name); if (!e) return;
+    Object.assign(e, patch, {dirty:true}); save(); sync();
+  };
+  el.querySelector('#exNote').onchange = e => saveEx({notes:e.target.value.trim()});
+  el.querySelector('#exStep')?.addEventListener('change', e => { const v = Number(e.target.value); if (v > 0) saveEx({load_step:v}); });
   const dn = el.querySelector('#doNext');
   if (dn) dn.onclick = () => {
     el.remove();
@@ -748,68 +886,142 @@ function openDetail(name) {
 }
 
 // ---------- muscles ----------
-function openMuscles(chosen) {
-  document.querySelector('.sheet')?.remove();
-  const t = todayISO();
-  const byMuscle = {};
-  for (const e of S.exercises) if (e.primary_muscle) (byMuscle[e.primary_muscle] ??= []).push(e.name);
-  const muscles = MUSCLES.filter(m => byMuscle[m]?.some(n => sessionsFor(n).length));
-  chosen = muscles.includes(chosen) ? chosen : muscles[0];
+const TREND = {up:{c:'#4F7CF7', label:'Improving', arrow:'↑'}, flat:{c:'#F59E0B', label:'Flat', arrow:'→'}, down:{c:'#F472B6', label:'Dropping', arrow:'↓'}};
+let MU = {mode:'session', sess:null, chosen:null, view:'pct'};
 
-  // Weekly hard sets per muscle: main muscle counts 1, supporting muscles count ½.
-  const week = (from, to) => {
+function muscleStats() {
+  const t = todayISO(), from28 = isoOffset(t, -27);
+  const primary = {}, involved = {};
+  for (const e of S.exercises) {
+    if (!e.primary_muscle) continue;
+    (primary[e.primary_muscle] ??= []).push(e.name);
+    for (const m of [e.primary_muscle, ...(e.secondary_muscles || [])]) (involved[m] ??= []).push(e.name);
+  }
+  // Trend over the last 4 weeks: average % change of each exercise whose main muscle it is.
+  const trend = {};
+  for (const [m, names] of Object.entries(primary)) {
+    const ch = names.map(n => {
+      const pts = scorer(n).pts.filter(p => p.date >= from28);
+      return pts.length > 1 ? (pts.at(-1).v - pts[0].v) / pts[0].v * 100 : null;
+    }).filter(v => v != null);
+    if (ch.length) {
+      const avg = ch.reduce((a, b) => a + b, 0) / ch.length;
+      trend[m] = {pct:avg, kind: avg >= 1.5 ? 'up' : avg <= -1.5 ? 'down' : 'flat'};
+    }
+  }
+  // Sets per muscle: main muscle counts 1, supporting muscles ½.
+  const week = (a, b) => {
     const c = {};
     for (const s of allSets()) {
-      if (s.workout_date < from || s.workout_date > to) continue;
+      if (s.workout_date < a || s.workout_date > b) continue;
       const e = exInfo(s.exercise); if (!e?.primary_muscle) continue;
       c[e.primary_muscle] = (c[e.primary_muscle] || 0) + 1;
       for (const m of e.secondary_muscles || []) c[m] = (c[m] || 0) + 0.5;
     }
     return c;
   };
-  const thisWeek = week(isoOffset(t, -6), t), lastWeek = week(isoOffset(t, -13), isoOffset(t, -7));
-  const weekRows = MUSCLES.filter(m => thisWeek[m] || lastWeek[m]).sort((a, b) => (thisWeek[b] || 0) - (thisWeek[a] || 0));
-  const maxSets = Math.max(1, ...weekRows.map(m => Math.max(thisWeek[m] || 0, lastWeek[m] || 0)));
+  return {primary, involved, trend, thisWeek: week(isoOffset(t, -6), t), lastWeek: week(isoOffset(t, -13), isoOffset(t, -7))};
+}
 
-  let chart = '<div class="empty">No sets logged for this muscle yet.</div>', legend = '';
-  if (chosen) {
-    const series = byMuscle[chosen].map((name, k) => {
-      const {pts} = scorer(name);
-      if (!pts.length) return null;
-      const base = pts[0].v;
-      return {name, colour: LINE_COLOURS[k % LINE_COLOURS.length], pts: pts.map(p => ({date:p.date, pct:(p.v - base) / base * 100}))};
-    }).filter(Boolean);
-    const dates = [...new Set(series.flatMap(s => s.pts.map(p => p.date)))].sort();
-    chart = multiChartSVG(series, dates);
-    legend = series.map(s => {
-      const last = s.pts.at(-1);
-      return `<button class="legrow" data-open="${esc(s.name)}"><span class="sw" style="background:${s.colour}"></span><span class="ln">${esc(s.name)}</span><span class="lv">${s.pts.length > 1 ? `${pctTxt(last.pct)} since ${fmtDate(s.pts[0].date)}` : 'One session so far'}</span></button>`;
-    }).join('');
+function openMuscles(chosen) {
+  const keep = document.querySelector('.sheet.muscles')?.scrollTop ?? 0;
+  document.querySelectorAll('.sheet.muscles').forEach(x => x.remove());
+  const st = muscleStats();
+  MU.sess ??= getDay().label;
+  if (chosen) MU.chosen = chosen;
+  const withData = MUSCLES.filter(m => st.primary[m]?.some(n => sessionsFor(n).length));
+  if (!withData.includes(MU.chosen)) MU.chosen = withData[0] || null;
+
+  // Diagram fill for each mode.
+  let fill, legend = '';
+  if (MU.mode === 'session') {
+    const names = S.templates[MU.sess] || [];
+    const lvl = {};
+    for (const n of names) {
+      const e = exInfo(n); if (!e?.primary_muscle) continue;
+      lvl[e.primary_muscle] = 1;
+      for (const m of e.secondary_muscles || []) lvl[m] = Math.max(lvl[m] || 0, 0.4);
+    }
+    fill = m => lvl[m] ? {c:'#4F7CF7', o:lvl[m]} : null;
+    legend = `<span><i style="background:#4F7CF7"></i>Main</span><span><i style="background:#4F7CF7;opacity:.4"></i>Supporting</span><span><i class="blank"></i>Not trained</span>`;
+  } else if (MU.mode === 'progress') {
+    fill = m => st.trend[m] ? {c:TREND[st.trend[m].kind].c, o:1} : null;
+    legend = Object.values(TREND).map(x => `<span><i style="background:${x.c}"></i>${x.arrow} ${x.label}</span>`).join('') + '<span><i class="blank"></i>Not enough data</span>';
+  } else {
+    const max = Math.max(1, ...Object.values(st.thisWeek));
+    fill = m => st.thisWeek[m] ? {c:'#4F7CF7', o:0.25 + 0.75 * st.thisWeek[m] / max} : null;
+    legend = `<span><i style="background:#4F7CF7;opacity:.3"></i>Fewer sets</span><span><i style="background:#4F7CF7"></i>More sets</span><span><i class="blank"></i>None this week</span>`;
+  }
+  const progressList = MU.mode === 'progress' ? MUSCLES.filter(m => st.trend[m]).map(m => {
+    const tr = st.trend[m], k = TREND[tr.kind];
+    return `<button class="legrow" data-pickm="${m}"><span class="sw" style="background:${k.c}"></span><span class="ln">${m}</span><span class="lv">${k.arrow} ${pctTxt(tr.pct)}</span></button>`;
+  }).join('') : '';
+
+  // Chart for the chosen muscle.
+  let chartBlock = '<div class="empty">No sets logged for this muscle yet.</div>';
+  if (MU.chosen) {
+    const names = st.primary[MU.chosen].filter(n => sessionsFor(n).length);
+    if (MU.view === 'pct') {
+      const series = names.map((name, k) => {
+        const {pts} = scorer(name); const base = pts[0].v;
+        return {name, colour: LINE_COLOURS[k % LINE_COLOURS.length], pts: pts.map(p => ({date:p.date, pct:(p.v - base) / base * 100}))};
+      });
+      const dates = [...new Set(series.flatMap(s => s.pts.map(p => p.date)))].sort();
+      chartBlock = multiChartSVG(series, dates) + `<div class="legend">${series.map(s => {
+        const last = s.pts.at(-1);
+        return `<button class="legrow" data-open="${esc(s.name)}"><span class="sw" style="background:${s.colour}"></span><span class="ln">${esc(s.name)}</span><span class="lv">${s.pts.length > 1 ? `${pctTxt(last.pct)} since ${fmtDate(s.pts[0].date)}` : 'One session so far'}</span></button>`;
+      }).join('')}</div><p class="note">Each line is one exercise’s best set, as % change from its first session, so kg, levels and pins can share a chart.</p>`;
+    } else {
+      chartBlock = names.map(name => {
+        const {pts, numeric} = scorer(name);
+        return `<button class="mini" data-open="${esc(name)}"><div class="minihead"><span>${esc(name)}</span><span class="lv">${numeric ? pts.at(-1).v.toFixed(1) : fmtReps(pts.at(-1).v) + ' reps'}</span></div>${chartSVG(pts, numeric)}</button>`;
+      }).join('') + `<p class="note">Strength score per exercise, each on its own scale. Score = load × (1 + reps ÷ 30); pin exercises show reps.</p>`;
+    }
   }
 
+  const weekRows = MUSCLES.filter(m => st.thisWeek[m] || st.lastWeek[m]).sort((a, b) => (st.thisWeek[b] || 0) - (st.thisWeek[a] || 0));
+  const maxSets = Math.max(1, ...weekRows.map(m => Math.max(st.thisWeek[m] || 0, st.lastWeek[m] || 0)));
+  const seg = (attr, opts, cur) => `<div class="seg wide">${opts.map(([v, l]) => `<button data-${attr}="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+
   const el = document.createElement('div');
-  el.className = 'sheet';
+  el.className = 'sheet muscles';
   el.innerHTML = `<div class="wrap">
     <header style="align-items:center"><h1>Muscles</h1><button class="secondary" id="close">Close</button></header>
-    <div class="mchips">${muscles.map(m => `<button data-m="${m}" class="${m === chosen ? 'on' : ''}">${m}</button>`).join('')}</div>
     <div class="card chartcard">
-      <p class="metric">${esc(chosen || '')} exercises, change since first logged</p>
-      ${chart}
-      <div class="legend">${legend}</div>
-      <p class="note">Each line is one exercise’s best set, shown as % change from its first session, so kg, levels and pins can sit on one chart. Tap an exercise for its own graph.</p>
+      ${seg('mode', [['session','Sessions'],['progress','Progress'],['volume','This week']], MU.mode)}
+      ${MU.mode === 'session' ? `<div style="margin-top:8px">${seg('sess', [['A','Session A'],['B','Session B']], MU.sess)}</div>` : ''}
+      <div class="bodywrap">${bodySVG(fill)}</div>
+      <div class="keyrow">${legend}</div>
+      ${progressList ? `<div class="legend">${progressList}</div><p class="note">Average change of each muscle’s main exercises over the last 4 weeks. Tap a muscle on the body to see its exercises.</p>` : '<p class="note">Tap a muscle to see its exercises below.</p>'}
+    </div>
+    <div class="mchips" style="margin-top:16px">${withData.map(m => `<button data-pickm="${m}" class="${m === MU.chosen ? 'on' : ''}">${m}</button>`).join('')}</div>
+    <div class="card chartcard" id="muChart">
+      <div class="toprow" style="margin-bottom:8px"><p class="metric">${esc(MU.chosen || '')}</p>${seg('view', [['pct','% change'],['score','Score']], MU.view).replace('seg wide', 'seg')}</div>
+      ${chartBlock}
     </div>
     <p class="group" style="margin-top:20px">Sets per muscle, last 7 days</p>
     <div class="card chartcard">${weekRows.length ? weekRows.map(m => {
-      const a = thisWeek[m] || 0, b = lastWeek[m] || 0;
+      const a = st.thisWeek[m] || 0, b = st.lastWeek[m] || 0;
       return `<div class="wrow"><span class="wm">${m}</span><span class="wbar"><span style="width:${a / maxSets * 100}%"></span></span><span class="wv">${fmtReps(a)}</span><span class="wp">${b ? `${fmtReps(b)} prev` : ''}</span></div>`;
     }).join('') : '<div class="empty">No sets in the last two weeks.</div>'}
       <p class="note">Main muscle counts as 1 set, supporting muscles as ½. “prev” is the 7 days before.</p>
     </div>
   </div>`;
   document.body.appendChild(el);
+  el.scrollTop = keep;
   el.querySelector('#close').onclick = () => el.remove();
-  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const y = el.scrollTop; openMuscles(b.dataset.m); $('.sheet').scrollTop = y; });
-  el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open));
+  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { MU.mode = b.dataset.mode; openMuscles(); });
+  el.querySelectorAll('[data-sess]').forEach(b => b.onclick = () => { MU.sess = b.dataset.sess; openMuscles(); });
+  el.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { MU.view = b.dataset.view; openMuscles(); });
+  const pickM = m => {
+    if (!withData.includes(m)) return toast(`Nothing logged for ${m} yet`);
+    openMuscles(m);
+    requestAnimationFrame(() => document.querySelector('#muChart')?.scrollIntoView({behavior:'smooth', block:'start'}));
+  };
+  el.querySelectorAll('[data-pickm]').forEach(b => b.onclick = () => pickM(b.dataset.pickm));
+  el.querySelectorAll('[data-muscle]').forEach(g => g.addEventListener('click', () => pickM(g.dataset.muscle)));
+  const muscleList = MU.chosen ? st.primary[MU.chosen].filter(n => sessionsFor(n).length) : [];
+  el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open, muscleList));
 }
 
 // ---------- sign in ----------
