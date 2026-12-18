@@ -1130,6 +1130,8 @@ const bindSync = () => { const b = $('#sync'); if (b) b.onclick = () => { if (!s
 // ---------- food ----------
 const scale = (per100, g) => Object.fromEntries(Object.entries(per100 || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, Math.round(Number(v) * g) / 100]));
 const sumN = rows => rows.reduce((a, r) => { for (const [k, v] of Object.entries(r.nutrients || {})) a[k] = (a[k] || 0) + Number(v); return a; }, {});
+const unitOf = id => S.foods.find(f => f.id === id)?.unit || 'g';
+const amtTxt = (n, u) => u === 'serving' ? `${num(n, 1)} serving${Number(n) === 1 ? '' : 's'}` : `${num(n)} ${u}`;
 const logOn = day => S.foodLog.filter(r => dayOfTs(r.eaten_at) === day).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
 
 function renderFood() {
@@ -1143,9 +1145,10 @@ function renderFood() {
       <div class="macs">${bar('protein','Protein','g',0)}${bar('carbs','Carbs','g',0)}${bar('fat','Fat','g',0)}</div>
       <div class="macs small">${bar('fibre','Fibre','g',0)}${bar('sugar','Sugar','g',0)}${bar('satfat','Sat fat','g',0)}${bar('salt','Salt','g',1)}</div>
       <div class="caf"><span>Caffeine</span><b>${num(tot.caffeine_mg)} mg</b>${lastCaffeine(day)}</div>
+      ${rows.some(r => r.nutrients?.fat == null) ? `<p class="note">${rows.filter(r => r.nutrients?.fat == null).length} item${rows.filter(r => r.nutrients?.fat == null).length > 1 ? 's have' : ' has'} no fat or micro values (from Nutracheck), so those totals are a minimum.</p>` : ''}
       ${micros.length ? `<details class="notes"><summary>Vitamins and minerals</summary><div class="microlist">${micros.map(n => `<div><span>${n[1]}</span><b>${num(tot[n[0]], n[3])} ${n[2]}</b></div>`).join('')}</div><p class="note">Only from foods whose labels list them, so treat as a floor.</p></details>` : ''}
     </div>
-    <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${num(r.grams)} ${S.foods.find(f => f.id === r.food_id)?.unit || 'g'} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
+    <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${amtTxt(r.grams, unitOf(r.food_id))} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
     <div class="actions two"><button class="secondary" id="scanBtn">Scan barcode</button><button class="primary" id="addFood">+ Add food</button></div></div></div>`;
   $('#app').innerHTML = h; bindSync();
   $('#dPrev').onclick = () => { S.foodDay = isoOffset(day, -1); render(); };
@@ -1178,7 +1181,7 @@ function openFoodPicker(q = '') {
   const draw = () => {
     const s = el.querySelector('#fq').value.trim().toLowerCase();
     const list = foods.filter(f => !s || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(s)).slice(0, 60);
-    el.querySelector('#flist').innerHTML = list.length ? list.map(f => `<button class="card small" data-food="${f.id}"><div class="grow"><div class="name">${esc(f.name)}</div><div class="meta">${esc(f.brand ? f.brand + ' · ' : '')}${num(f.per100?.kcal)} kcal · ${num(f.per100?.protein, 1)} g protein per 100 ${f.unit}</div></div>${used[f.id] ? `<span class="tick">${num(lastGrams(f))} ${f.unit}</span>` : ''}</button>`).join('')
+    el.querySelector('#flist').innerHTML = list.length ? list.map(f => `<button class="card small" data-food="${f.id}"><div class="grow"><div class="name">${esc(f.name)}</div><div class="meta">${esc(f.brand ? f.brand + ' · ' : '')}${f.unit === 'serving' ? `${num(f.per100?.kcal / 100)} kcal · ${num(f.per100?.protein / 100, 1)} g protein per serving` : `${num(f.per100?.kcal)} kcal · ${num(f.per100?.protein, 1)} g protein per 100 ${f.unit}`}</div></div>${used[f.id] ? `<span class="tick">${amtTxt(lastGrams(f), f.unit)}</span>` : ''}</button>`).join('')
       : `<div class="empty">No match. Scan it or add it as a new food.</div>`;
     el.querySelectorAll('[data-food]').forEach(b => b.onclick = () => openAmount(S.foods.find(f => f.id === b.dataset.food)));
   };
@@ -1191,7 +1194,7 @@ function openAmount(food, entry = null) {
   const g0 = entry ? Number(entry.grams) : lastGrams(food);
   const t0 = entry ? new Date(entry.eaten_at) : new Date();
   const el = sheet(`<header style="align-items:center"><div style="min-width:0"><h1>${esc(food.name)}</h1><div class="sub">${esc(food.brand || (food.source === 'reference' ? 'Standard values' : food.source === 'openfoodfacts' ? 'From Open Food Facts' : 'Your food'))}</div></div><button class="secondary" id="close">Close</button></header>
-    <div class="inputs"><div class="field"><label for="ag">Amount (${food.unit})</label><input id="ag" inputmode="decimal" value="${num(g0, 1)}"></div>
+    <div class="inputs"><div class="field"><label for="ag">${food.unit === 'serving' ? 'Servings' : `Amount (${food.unit})`}</label><input id="ag" inputmode="decimal" value="${num(g0, 1)}"></div>
       <div class="field"><label for="at">Time</label><input id="at" type="time" value="${String(t0.getHours()).padStart(2, '0')}:${String(t0.getMinutes()).padStart(2, '0')}"></div></div>
     <div class="card chartcard" id="aprev"></div>
     <button class="primary" id="aSave" style="margin-top:12px">${entry ? 'Save changes' : 'Add'}</button>
@@ -1390,7 +1393,7 @@ function factors() {
     {key:'tod', label:'Time of day you started', unit:'h', need:'sessions logged in the app (times are new)', fmt: v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`,
       x: s => s.start ? new Date(s.start).getHours() + new Date(s.start).getMinutes() / 60 : null},
     {key:'fat', label:'Fat eaten that day before training', unit:'g', need:'food logged on gym days',
-      x: s => { const r = s.start ? foodBetween(Date.parse(s.date + 'T00:00:00'), s.start) : logOn(s.date); return r.length ? sumN(r).fat || 0 : null; }},
+      x: s => { const r = s.start ? foodBetween(Date.parse(s.date + 'T00:00:00'), s.start) : logOn(s.date); return r.length && r.every(x => x.nutrients?.fat != null) ? sumN(r).fat || 0 : null; }},
     {key:'prot1', label:'Protein the day before', unit:'g', need:'food logged the day before a session',
       x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).protein || 0 : null; }},
     {key:'kcal1', label:'Calories the day before', unit:'kcal', need:'food logged the day before a session',
