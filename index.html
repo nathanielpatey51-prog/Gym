@@ -183,6 +183,50 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .sheet.food .field{margin-bottom:12px}
 .sheet.food .inputs .field{margin-bottom:0}
 .sheet input[type=time],.sheet input[type=datetime-local]{width:100%;height:44px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);padding:0 10px;font-size:16px}
+/* ---------- islands home ---------- */
+.sky{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 70% at 50% 0%,#2A2760 0%,#16173A 45%,#0C0D1F 100%);overflow:hidden}
+.sky i{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6;animation:tw 3s ease-in-out infinite}
+@keyframes tw{0%,100%{opacity:.2}50%{opacity:.9}}
+.sky .cl{position:absolute;height:26px;border-radius:20px;background:rgba(255,255,255,.06);filter:blur(2px);animation:drift 38s linear infinite}
+@keyframes drift{from{transform:translateX(-160px)}to{transform:translateX(110vw)}}
+.home{position:relative;z-index:1}.home h1{font-size:26px}
+.isles{display:flex;flex-direction:column;gap:4px;padding-bottom:8px}
+.isl{display:block;width:80%;max-width:330px;text-align:center;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
+.isl:nth-child(even){margin-left:auto}
+.isl:nth-child(2){animation-delay:.08s}.isl:nth-child(3){animation-delay:.16s}.isl:nth-child(4){animation-delay:.24s}
+@keyframes rise{from{opacity:0;transform:translateY(30px) scale(.94)}to{opacity:1;transform:none}}
+.isl .float{animation:bob 5s ease-in-out infinite}
+.isl:nth-child(2) .float{animation-delay:-1.3s}.isl:nth-child(3) .float{animation-delay:-2.6s}.isl:nth-child(4) .float{animation-delay:-3.7s}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+.isl svg{width:100%;height:auto;display:block;overflow:visible;transition:filter .6s}
+.isl .nm{font-size:17px;font-weight:600;margin-top:-6px}
+.isl .ln{font-size:13px;color:var(--text2);margin-top:2px;font-variant-numeric:tabular-nums}
+.isl .ln b{font-weight:500;color:var(--text)}
+.isl.meh svg{filter:saturate(.55) brightness(.82)}
+.isl.low svg{filter:saturate(.25) brightness(.6)}
+.isl.low .float{animation-duration:8s;transform:translateY(6px)}
+.isl .rain{display:none}.isl.low .rain{display:inline}
+.isl .rain line{animation:rain 1s linear infinite}
+.isl .rain line:nth-child(2n){animation-delay:-.5s}
+@keyframes rain{from{transform:translateY(-6px);opacity:0}30%{opacity:.8}to{transform:translateY(14px);opacity:0}}
+.isl.go{animation:dive .35s ease-in forwards}
+@keyframes dive{to{transform:scale(1.25);opacity:0}}
+.anim{transform-box:fill-box;transform-origin:center}
+.lift{animation:lift 2.2s ease-in-out infinite}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
+.steam{animation:steam 2.4s ease-out infinite;opacity:0}
+.steam.s2{animation-delay:-.8s}.steam.s3{animation-delay:-1.6s}
+@keyframes steam{0%{transform:translateY(4px);opacity:0}30%{opacity:.7}100%{transform:translateY(-22px);opacity:0}}
+.zz{animation:zz 3.6s ease-out infinite;opacity:0}
+.zz.z2{animation-delay:-1.2s}.zz.z3{animation-delay:-2.4s}
+@keyframes zz{0%{transform:translate(0,0);opacity:0}25%{opacity:.9}100%{transform:translate(14px,-30px);opacity:0}}
+.star{animation:tw 2.6s ease-in-out infinite}
+.grow{transform-box:fill-box;transform-origin:bottom;animation:grow 3.2s ease-in-out infinite}
+.grow.g2{animation-delay:-1s}.grow.g3{animation-delay:-2s}
+@keyframes grow{0%,100%{transform:scaleY(.75)}50%{transform:scaleY(1)}}
+.glow{animation:glow 3s ease-in-out infinite}
+@keyframes glow{0%,100%{opacity:.85}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.isl,.isl *,.sky *{animation:none!important}}
 </style>
 </head>
 <body>
@@ -1074,7 +1118,7 @@ function openMuscles(chosen) {
 }
 
 // ================= tabs, food, sleep, insights =================
-const TABS = [['gym','Gym'],['food','Food'],['sleep','Sleep'],['insights','Insights']];
+const TABS = [['home','Home'],['gym','Gym'],['food','Food'],['sleep','Sleep'],['insights','Insights']];
 const NUTS = [ // key, label, unit, decimals, micro?
   ['kcal','Calories','kcal',0], ['protein','Protein','g',1], ['carbs','Carbs','g',1], ['sugar','Sugar','g',1],
   ['fat','Fat','g',1], ['satfat','Sat fat','g',1], ['fibre','Fibre','g',1], ['salt','Salt','g',2], ['caffeine_mg','Caffeine','mg',0],
@@ -1087,7 +1131,7 @@ const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', min
 const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
 const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
 for (const k of ['foods','foodLog','sleep','weights','q']) S[k] ??= [];
-S.tab ??= 'gym'; S.foodDay = null;
+S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
 function queue(t, op, payload) { S.q.push(op === 'delete' ? {t, op, id:payload} : {t, op, row:payload}); save(); sync(); }
 async function syncQueue() {
@@ -1120,7 +1164,7 @@ function bindTabs() {
 }
 function render() {
   autoWake();
-  if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else renderGym();
+  if (S.tab === 'home') renderHome(); else if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else renderGym();
   $('#app').insertAdjacentHTML('beforeend', tabBar());
   bindTabs();
 }
@@ -1453,6 +1497,99 @@ function renderInsights() {
     <p class="group" style="margin-top:20px">Sleep</p>${cafCard}
     <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
   </div>`;
+  bindSync();
+}
+
+// ---------- islands home ----------
+const ISLE = (() => {
+  const base = (g1, g2) => `<path d="M16 130 Q120 150 224 130 Q204 160 170 172 Q144 202 120 206 Q98 198 82 178 Q44 166 16 130Z" fill="#6B5B4E"/>
+    <path d="M40 150 Q120 164 200 150 Q182 168 160 174 Q138 196 120 198 Q104 190 92 176 Q60 166 40 150Z" fill="#584A3F"/>
+    <ellipse cx="120" cy="130" rx="105" ry="22" fill="${g1}"/><ellipse cx="120" cy="126" rx="99" ry="18" fill="${g2}"/>`;
+  const rain = `<g class="rain"><g fill="#8B93A3"><ellipse cx="120" cy="26" rx="36" ry="12"/><circle cx="100" cy="22" r="12"/><circle cx="126" cy="14" r="15"/><circle cx="146" cy="24" r="11"/></g>
+    <g stroke="#93C5FD" stroke-width="2" stroke-linecap="round">${[96,108,120,132,144,114,138].map((x, i) => `<line x1="${x}" y1="${42 + (i % 2) * 6}" x2="${x - 3}" y2="${50 + (i % 2) * 6}"/>`).join('')}</g></g>`;
+  const svg = inner => `<svg viewBox="0 0 240 210" aria-hidden="true">${inner}${rain}</svg>`;
+  return {
+    gym: svg(base('#3E8E41', '#5DBB63') + `
+      <rect x="31" y="100" width="6" height="26" fill="#7A5230"/><circle cx="34" cy="96" r="13" fill="#2E7D32"/>
+      <rect x="46" y="70" width="86" height="56" rx="3" fill="#ECEFF4"/><polygon points="40,72 89,44 138,72" fill="#E5484D"/>
+      <rect x="54" y="84" width="18" height="14" rx="2" fill="#8FB8FF"/><rect x="106" y="84" width="18" height="14" rx="2" fill="#8FB8FF"/>
+      <rect x="80" y="96" width="20" height="30" rx="2" fill="#3B4252"/>
+      <g fill="#fff"><rect x="76" y="62" width="26" height="3" rx="1.5"/><rect x="72" y="57" width="6" height="13" rx="1.5"/><rect x="100" y="57" width="6" height="13" rx="1.5"/></g>
+      <rect x="148" y="122" width="56" height="4" fill="#7B8494"/><rect x="152" y="74" width="4" height="50" fill="#9AA3B2"/><rect x="196" y="74" width="4" height="50" fill="#9AA3B2"/>
+      <g stroke="#2E3440" stroke-width="4" stroke-linecap="round"><line x1="176" y1="114" x2="170" y2="125"/><line x1="176" y1="114" x2="182" y2="125"/></g>
+      <g class="lift anim"><line x1="146" y1="94" x2="206" y2="94" stroke="#D8DEE9" stroke-width="3"/>
+        <rect x="145" y="85" width="6" height="18" rx="1.5" fill="#E5484D"/><rect x="201" y="85" width="6" height="18" rx="1.5" fill="#E5484D"/>
+        <g stroke-linecap="round"><line x1="176" y1="100" x2="176" y2="113" stroke="#4F7CF7" stroke-width="7"/><line x1="176" y1="101" x2="166" y2="94" stroke="#F2C094" stroke-width="3"/><line x1="176" y1="101" x2="186" y2="94" stroke="#F2C094" stroke-width="3"/></g>
+        <circle cx="176" cy="90" r="6" fill="#F2C094"/></g>`),
+    food: svg(base('#558B2F', '#7CB342') + `
+      <rect x="52" y="86" width="8" height="40" rx="2" fill="#8B5E3C"/><circle cx="56" cy="76" r="22" fill="#43A047"/><circle cx="40" cy="88" r="14" fill="#388E3C"/><circle cx="72" cy="88" r="14" fill="#388E3C"/>
+      <g fill="#E53935">${[[48,72],[64,80],[56,92],[38,88],[72,68],[76,94]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.6"/>`).join('')}</g>
+      <g stroke="#6D4C41" stroke-width="5" stroke-linecap="round"><line x1="114" y1="126" x2="146" y2="118"/><line x1="114" y1="118" x2="146" y2="126"/></g>
+      <path class="glow" d="M120 120 Q124 106 130 112 Q134 100 140 120Z" fill="#FB8C00"/>
+      <path d="M106 96 H154 Q152 118 130 118 Q108 118 106 96Z" fill="#374151"/><rect x="102" y="92" width="56" height="7" rx="3.5" fill="#4B5563"/>
+      <g stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round">${[[118,''],[130,'s2'],[142,'s3']].map(([x, c]) => `<path class="steam ${c}" d="M${x} 86 q-5 -6 0 -12 q5 -6 0 -12"/>`).join('')}</g>
+      <ellipse cx="186" cy="122" rx="28" ry="6" fill="#6D4C41"/>
+      ${[170,183,196].map(x => `<polygon points="${x - 4},119 ${x + 4},119 ${x},129" fill="#FB8C00"/><g stroke="#9CCC65" stroke-width="2" stroke-linecap="round"><line x1="${x}" y1="119" x2="${x - 5}" y2="108"/><line x1="${x}" y1="119" x2="${x}" y2="105"/><line x1="${x}" y1="119" x2="${x + 5}" y2="108"/></g>`).join('')}`),
+    sleep: svg(base('#2F6B5E', '#3F8A78') + `
+      <g fill="#fff">${[[34,40],[66,20],[150,18],[216,58],[22,84],[110,30]].map(([x, y], i) => `<circle class="star" style="animation-delay:-${i * .5}s" cx="${x}" cy="${y}" r="1.8"/>`).join('')}</g>
+      <path class="glow" d="M188 18 A17 17 0 1 0 200 46 A13 13 0 1 1 188 18Z" fill="#FDE68A"/>
+      <rect x="104" y="48" width="9" height="18" fill="#3B3470"/>
+      <rect x="70" y="84" width="72" height="42" rx="2" fill="#5B4B8A"/><polygon points="62,86 106,56 150,86" fill="#2F2A57"/>
+      <rect class="glow" x="80" y="94" width="18" height="14" rx="2" fill="#FCD34D"/><rect x="114" y="100" width="16" height="26" rx="2" fill="#2F2A57"/>
+      ${[['', 126, 52, 11], ['z2', 136, 44, 14], ['z3', 148, 34, 17]].map(([c, x, y, f]) => `<text class="zz ${c}" x="${x}" y="${y}" font-size="${f}" font-weight="700" fill="#C7D2FE" font-family="-apple-system,system-ui">z</text>`).join('')}
+      <rect x="170" y="94" width="4" height="32" fill="#7A5230"/><rect x="208" y="94" width="4" height="32" fill="#7A5230"/>
+      <path d="M172 98 Q191 120 210 98" stroke="#F9A8D4" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+    insights: svg(base('#3E8E41', '#5DBB63') + `
+      <rect class="grow" x="44" y="80" width="20" height="46" rx="3" fill="#4F7CF7"/><rect class="grow g2" x="70" y="62" width="20" height="64" rx="3" fill="#7C9CFF"/><rect class="grow g3" x="96" y="90" width="20" height="36" rx="3" fill="#22C55E"/>
+      <polyline points="54,66 80,48 106,74 128,40" fill="none" stroke="#FDE68A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="40" r="4" fill="#FDE68A"/>
+      <g stroke="#64748B" stroke-width="3" stroke-linecap="round"><line x1="176" y1="100" x2="162" y2="126"/><line x1="176" y1="100" x2="190" y2="126"/><line x1="176" y1="100" x2="176" y2="126"/></g>
+      <g transform="rotate(-32 176 98)"><rect x="152" y="92" width="48" height="11" rx="4" fill="#E5E7EB"/><rect x="196" y="89" width="9" height="17" rx="2" fill="#94A3B8"/></g>
+      <circle class="star" cx="214" cy="30" r="2.4" fill="#fff"/><circle class="star" style="animation-delay:-1.2s" cx="196" cy="18" r="1.6" fill="#fff"/>`),
+  };
+})();
+
+function isleState() {
+  const sets = allSets(), today = todayISO(), dayMs = 86400000;
+  const daysAgo = d => Math.round((Date.parse(today) - Date.parse(d)) / dayMs);
+  // gym
+  const dates = [...new Set(sets.map(s => s.workout_date))].sort(), last = dates.at(-1);
+  const scores = sessionScores().filter(s => s.score != null), sc = scores.at(-1)?.score;
+  const dsl = last ? daysAgo(last) : null;
+  let gym = dsl == null ? 'meh' : dsl >= 5 ? 'low' : dsl >= 3 ? 'meh' : 'good';
+  if (sc != null && dsl != null && dsl < 5) { if (sc < -8) gym = 'low'; else if (sc < -3 && gym === 'good') gym = 'meh'; }
+  const gymLn = dsl === 0 ? `<b>Trained today</b> · Session ${esc(sets.find(s => s.workout_date === today)?.session_label || currentLabel())}`
+    : `Next: <b>Session ${esc(currentLabel())}</b>${dsl != null ? ` · ${dsl}d since last` : ''}`;
+  // food: logged on how many of yesterday and the day before, plus today
+  const d = n => new Date(Date.now() - n * dayMs).toLocaleDateString('en-CA');
+  const logged = [1, 2].filter(n => logOn(d(n)).length).length + (logOn(today).length ? 1 : 0);
+  const food = logged >= 2 ? 'good' : logged === 1 ? 'meh' : 'low';
+  const t = dayTotals(today);
+  const foodLn = logOn(today).length ? `<b>${num(t.kcal)} kcal</b> · ${num(t.protein)} g protein today` : 'Nothing logged today';
+  // sleep
+  const open = openSleep(), nights = S.sleep.filter(s => s.wake_at).sort((a, b) => b.wake_at.localeCompare(a.wake_at));
+  const ln = nights[0], h = ln ? (Date.parse(ln.wake_at) - Date.parse(ln.bed_at)) / 3600000 : null;
+  const recent = ln && Date.now() - Date.parse(ln.wake_at) < 36 * 3600000;
+  const sleep = !recent ? (open ? 'good' : 'low') : h >= 7 ? 'good' : h >= 6 ? 'meh' : 'low';
+  const sleepLn = open ? `In bed since <b>${hhmm(open.bed_at)}</b>` : recent ? `Last night <b>${hrs(h * 3600000)}</b>` : 'No sleep logged lately';
+  // insights: the other islands combined
+  const all = [gym, food, sleep], lows = all.filter(x => x === 'low').length;
+  const insights = lows >= 2 ? 'low' : all.every(x => x === 'good') ? 'good' : 'meh';
+  const insLn = sc != null ? `Last session <b>${sc >= 0 ? '+' : ''}${num(sc, 1)}%</b> vs your recent best` : 'Needs a few more sessions';
+  return {gym:[gym, gymLn], food:[food, foodLn], sleep:[sleep, sleepLn], insights:[insights, insLn]};
+}
+
+function renderHome() {
+  const st = isleState(), hr = new Date().getHours();
+  const hi = hr < 5 ? 'Late one' : hr < 12 ? 'Morning' : hr < 18 ? 'Afternoon' : 'Evening';
+  const stars = Array.from({length:40}, (_, i) => `<i style="left:${(i * 37) % 100}%;top:${(i * 53) % 100}%;animation-delay:-${(i % 7) * .45}s"></i>`).join('');
+  const clouds = [[12, 0], [46, -14], [78, -27]].map(([y, dl]) => `<span class="cl" style="top:${y}%;width:${120 + y}px;animation-delay:${dl}s"></span>`).join('');
+  $('#app').innerHTML = `<div class="sky">${stars}${clouds}</div><div class="wrap home">${head(`${hi}, Nathaniel`, 'Where to?')}
+    <div class="isles">${[['gym', 'Gym'], ['food', 'Food'], ['sleep', 'Sleep'], ['insights', 'Insights']].map(([k, n]) =>
+      `<button class="isl ${st[k][0]}" data-isle="${k}" aria-label="${n}"><div class="float">${ISLE[k]}</div><div class="nm">${n}</div><div class="ln">${st[k][1]}</div></button>`).join('')}</div></div>`;
+  document.querySelectorAll('[data-isle]').forEach(b => b.onclick = () => {
+    b.classList.add('go');
+    setTimeout(() => { S.tab = b.dataset.isle; save(); render(); scrollTo(0, 0); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 320);
+  });
   bindSync();
 }
 
