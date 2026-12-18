@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141415">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gym">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Gym</title>
+<style>
+:root{
+  --page:#141415; --card:#19191B; --raised:#232325; --line:rgba(255,255,255,.08);
+  --text:#EDEDED; --text2:#A1A1A6; --muted:#85858B;
+  --accent:#4F7CF7; --on-accent:#0B1020; --good:#22C55E; --wait:#F59E0B;
+  --r:12px; --r-sm:8px; --pad:16px; --gap:12px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--page);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 104px)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;color:var(--text)}
+.wrap{max-width:560px;margin:0 auto;padding:0 var(--pad)}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 0 16px}
+h1{font-size:24px;font-weight:600;margin:0;letter-spacing:-.01em}
+.sub{color:var(--text2);font-size:13px;margin-top:2px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:2px;margin-top:12px}
+.seg button{padding:6px 16px;border-radius:6px;color:var(--text2);font-size:13px;font-weight:500}
+.seg button.on{background:var(--raised);color:var(--text)}
+.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:6px 0;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--good)} .dot.wait{background:var(--wait)}
+.list{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px var(--pad);display:block;width:100%;text-align:left}
+.card.small{display:flex;align-items:center;gap:12px;min-height:60px}
+.card.small:active{background:var(--raised)}
+.card.small .grow{flex:1;min-width:0}
+.card.small .name{font-size:15px;font-weight:500}
+.card.small .meta{font-size:12px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.card.done .name{color:var(--text2)}
+.tick{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:12px;background:var(--raised);color:var(--text2);border-radius:6px;padding:3px 8px;font-variant-numeric:tabular-nums}
+.card.next{border-color:rgba(79,124,247,.45);padding:18px var(--pad) var(--pad);margin:6px 0}
+.toprow{display:flex;justify-content:space-between;align-items:center}
+.eyebrow{font-size:12px;color:var(--accent);font-weight:500}
+.link{font-size:13px;color:var(--text2);padding:6px 0 6px 12px}
+.next h2{font-size:22px;font-weight:600;margin:4px 0 2px;letter-spacing:-.01em}
+.next .last{font-size:13px;color:var(--text2);margin:0;font-variant-numeric:tabular-nums}
+.inputs{display:grid;grid-template-columns:1fr 1.35fr;gap:var(--gap);margin:16px 0 12px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.field input{width:100%;height:52px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);padding:0 12px;font-size:20px;font-variant-numeric:tabular-nums;outline:none}
+.field input:focus{border-color:var(--accent)}
+.stepper{display:flex;height:52px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden}
+.stepper button{width:52px;font-size:22px;color:var(--text2);flex:none}
+.stepper button:active{background:var(--line)}
+.stepper .val{flex:1;font-size:20px;font-variant-numeric:tabular-nums;text-align:center}
+.primary{width:100%;height:52px;border-radius:var(--r-sm);background:var(--accent);color:var(--on-accent);font-weight:600;font-size:16px}
+.primary:active{opacity:.85}
+.secondary{height:40px;padding:0 14px;border-radius:var(--r-sm);background:var(--raised);color:var(--text);font-size:14px;flex:none}
+.secondary:active{background:var(--line)}
+.empty{color:var(--text2);text-align:center;padding:28px 0;font-size:14px}
+.timer{position:fixed;left:0;right:0;bottom:0;padding:0 var(--pad) calc(env(safe-area-inset-bottom) + 12px);pointer-events:none;z-index:5}
+.timer .box{max-width:528px;margin:0 auto;background:var(--raised);border:1px solid var(--line);border-radius:var(--r);padding:12px 12px 12px var(--pad);display:flex;align-items:center;gap:8px;pointer-events:auto;position:relative;overflow:hidden}
+.timer .bar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--accent);transition:width .25s linear}
+.timer .t{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;min-width:76px}
+.timer .lbl{flex:1;font-size:13px;color:var(--text2);min-width:0}
+.timer.go .box{border-color:var(--accent)}
+.timer.go .t{color:var(--accent)}
+.hidden{display:none!important}
+.sheet{position:fixed;inset:0;background:var(--page);overflow:auto;padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 104px);z-index:10}
+.sheet h1{font-size:22px}
+.chartcard{padding:16px var(--pad) 12px}
+.metric{font-size:12px;color:var(--muted);margin:0}
+.bigval{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+.delta{font-size:13px;color:var(--text2);margin-top:2px}
+.note{font-size:12px;color:var(--muted);margin:8px 0 0}
+svg .ax{fill:#85858B;font-size:10px;font-family:inherit}
+svg .val{fill:#EDEDED;font-size:11px;font-weight:600;font-family:inherit}
+.hist{margin-top:16px}
+.hist .row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hist .row .d{color:var(--text2);white-space:nowrap}
+.hist .row .s{text-align:right;font-variant-numeric:tabular-nums}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 96px);background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px;display:flex;gap:16px;align-items:center;font-size:14px;z-index:20;white-space:nowrap}
+.toast button{color:var(--accent);font-weight:600}
+.auth{max-width:400px;margin:14vh auto 0;padding:0 var(--pad)}
+.auth .field{margin-bottom:12px}
+.auth .field input{font-size:16px}
+.auth .msg{font-size:13px;color:var(--text2);min-height:20px;margin:8px 0}
+.auth .row2{display:flex;gap:8px;margin-top:8px}
+.auth .row2 button{flex:1}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="timer hidden" id="timer"><div class="box">
+  <div class="t" id="tT">3:00</div><div class="lbl" id="tL">Rest</div>
+  <button class="secondary" id="tAdd">+30s</button><button class="secondary" id="tSkip">Skip</button>
+  <div class="bar" id="tBar"></div>
+</div></div>
+
+<script type="module">
+const SB_URL = 'https://nbizlyxonkmrxenjtxkv.supabase.co';
+const SB_KEY = 'sb_publishable_jx5CL8c6DUCzUKHkNQv5FA_S0UvFgPX';
+const OWNER = 'nathanielpatey51@gmail.com';
+const REST_MS = 3 * 60 * 1000;
+const STORE = 'gym_v1';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayISO = () => new Date().toLocaleDateString('en-CA');
+const fmtDate = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', {day:'numeric', month:'short'});
+const fmtDay = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'short'});
+const fmtReps = r => String(Number(r));
+
+// ---------- state ----------
+let S = Object.assign(
+  {exercises:[], templates:{A:[],B:[]}, history:[], pending:[], deletes:[], labelChoice:null, focus:null, timerEnd:null, timerStart:null},
+  JSON.parse(localStorage.getItem(STORE) || '{}')
+);
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { console.warn(e); } };
+
+let sb = null, session = null, syncing = false, currentNext = null;
+let ui = {forName:null, load:'', reps:8};
+
+// ---------- data helpers ----------
+const loadDisplay = s => s.load_unit === 'kg' ? `${s.load_text} kg` : s.load_text;
+
+function parseLoad(t) {
+  t = t.trim();
+  let m = t.match(/^l\s*(\d+(?:\.\d+)?)$/i);
+  if (m) return {load_text:'L' + Number(m[1]), load_value:Number(m[1]), load_unit:'level'};
+  m = t.match(/^(\d+(?:\.\d+)?)\s*(kg)?$/i);
+  if (m) return {load_text:String(Number(m[1])), load_value:Number(m[1]), load_unit:'kg'};
+  return {load_text:t, load_value:null, load_unit: t.includes('/') ? 'pins' : null};
+}
+
+function allSets() {
+  const del = new Set(S.deletes), ids = new Set(S.history.map(s => s.client_id));
+  return [...S.history.filter(s => !del.has(s.client_id)), ...S.pending.filter(s => !ids.has(s.client_id))];
+}
+
+function sessionsFor(name) {
+  const by = {};
+  for (const s of allSets()) if (s.exercise === name) (by[s.workout_date] ??= []).push(s);
+  return Object.keys(by).sort().map(d => ({date:d, label:by[d][0].session_label, sets:by[d].sort((a,b) => a.set_number - b.set_number)}));
+}
+
+function fmtSets(sets) {
+  if (!sets.length) return '';
+  const same = sets.every(s => s.load_text === sets[0].load_text);
+  return same
+    ? `${loadDisplay(sets[0])} × ${sets.map(s => fmtReps(s.reps)).join(', ')}`
+    : sets.map(s => `${loadDisplay(s)} × ${fmtReps(s.reps)}`).join(' · ');
+}
+
+function currentLabel() {
+  const t = todayISO();
+  if (S.labelChoice?.date === t) return S.labelChoice.label;
+  const sets = allSets();
+  const todays = sets.find(s => s.workout_date === t && s.session_label);
+  if (todays) return todays.session_label;
+  const past = sets.filter(s => s.workout_date < t && s.session_label).sort((a,b) => a.workout_date.localeCompare(b.workout_date));
+  const last = past.at(-1)?.session_label;
+  return last === 'A' ? 'B' : 'A';
+}
+
+function plan() {
+  const t = todayISO(), label = currentLabel();
+  const order = [...(S.templates[label] || [])];
+  for (const s of allSets()) if (s.workout_date === t && !order.includes(s.exercise)) order.push(s.exercise);
+  const items = order.map(name => {
+    const sess = sessionsFor(name);
+    const today = sess.find(x => x.date === t)?.sets || [];
+    const prev = [...sess].reverse().find(x => x.date < t) || null;
+    const planned = Math.max(1, prev ? prev.sets.length : 2);
+    return {name, today, prev, planned, done: today.length >= planned};
+  });
+  let next = null;
+  if (S.focus?.date === t) next = items.find(i => i.name === S.focus.name) || null;
+  if (!next) next = items.find(i => !i.done) || null;
+  return {label, items, next};
+}
+
+// ---------- rendering ----------
+function statusHTML() {
+  const n = S.pending.length + S.deletes.length;
+  if (!navigator.onLine) return `<span class="dot wait"></span>Offline${n ? ` · ${n} to save` : ''}`;
+  if (!session) return `<span class="dot"></span>Sign in to save`;
+  if (syncing) return `<span class="dot"></span>Saving`;
+  if (n) return `<span class="dot wait"></span>${n} to save`;
+  return `<span class="dot ok"></span>Saved`;
+}
+function renderStatus() { const el = $('#sync'); if (el) el.innerHTML = statusHTML(); }
+
+function bigCard(i) {
+  const n = i.today.length + 1;
+  if (ui.forName !== i.name) {
+    const ref = i.today.at(-1) || i.prev?.sets[n - 1] || i.prev?.sets.at(-1);
+    ui = {forName:i.name, load: ref?.load_text ?? '', reps: Number(i.prev?.sets[n - 1]?.reps ?? ref?.reps ?? 8)};
+  }
+  const unit = S.exercises.find(e => e.name === i.name)?.default_unit;
+  const lbl = unit === 'kg' ? 'Weight (kg)' : unit === 'level' ? 'Level' : 'Load';
+  const setTxt = n > i.planned ? `extra set ${n}` : `set ${n} of ${i.planned}`;
+  return `<div class="card next" id="nextCard">
+    <div class="toprow"><span class="eyebrow">Up next · ${setTxt}</span><button class="link" data-open="${esc(i.name)}">Progress</button></div>
+    <h2>${esc(i.name)}</h2>
+    <p class="last">${i.prev ? `Last time ${esc(fmtSets(i.prev.sets))} · ${fmtDate(i.prev.date)}` : 'First time logging this'}</p>
+    ${i.today.length ? `<div class="chips">${i.today.map(s => `<span class="chip">${esc(loadDisplay(s))} × ${fmtReps(s.reps)}</span>`).join('')}</div>` : ''}
+    <div class="inputs">
+      <div class="field"><label for="load">${lbl}</label>
+        <input id="load" value="${esc(ui.load)}" inputmode="${unit === 'kg' ? 'decimal' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="field"><label>Reps · tap number for ½</label>
+        <div class="stepper"><button id="rm" aria-label="One fewer rep">−</button><button class="val" id="rv" aria-label="Toggle half rep">${fmtReps(ui.reps)}</button><button id="rp" aria-label="One more rep">+</button></div></div>
+    </div>
+    <button class="primary" id="logBtn">Log set</button>
+  </div>`;
+}
+
+function smallCard(i) {
+  const meta = i.today.length ? `${fmtSets(i.today)} today`
+    : i.prev ? `${fmtSets(i.prev.sets)} · ${fmtDate(i.prev.date)}` : 'No history yet';
+  const right = i.done ? '<span class="tick"><span class="dot ok"></span>Done</span>'
+    : i.today.length ? `<span class="tick">${i.today.length} of ${i.planned}</span>` : '';
+  return `<button class="card small ${i.done ? 'done' : ''}" data-open="${esc(i.name)}">
+    <div class="grow"><div class="name">${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>${right}</button>`;
+}
+
+function render() {
+  const t = todayISO(), {label, items, next} = plan();
+  currentNext = next;
+  const done = items.filter(i => i.done).length;
+  let h = `<div class="wrap"><header><div>
+      <h1>Session ${esc(label)}</h1>
+      <div class="sub">${fmtDay(t)} · ${done} of ${items.length} done</div>
+      <div class="seg">${['A','B'].map(l => `<button data-label="${l}" class="${l === label ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </div><button class="status" id="sync">${statusHTML()}</button></header><div class="list">`;
+  if (!items.length) h += `<div class="empty">No exercises saved for session ${esc(label)} yet.</div>`;
+  for (const i of items) h += i === next ? bigCard(i) : smallCard(i);
+  if (items.length && !next) h += `<div class="empty">Session done. Tap any exercise to add an extra set.</div>`;
+  h += '</div></div>';
+  $('#app').innerHTML = h;
+  bind();
+}
+
+function bind() {
+  document.querySelectorAll('[data-label]').forEach(b => b.onclick = () => {
+    S.labelChoice = {date:todayISO(), label:b.dataset.label}; S.focus = null; ui.forName = null; save(); render();
+  });
+  document.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); openDetail(b.dataset.open); });
+  $('#sync').onclick = () => { if (!session) return showAuth(); refreshAll(); };
+  const li = $('#load'); if (li) li.oninput = () => ui.load = li.value;
+  const rv = $('#rv'), show = () => rv.textContent = fmtReps(ui.reps);
+  if (rv) {
+    $('#rp').onclick = () => { ui.reps += 1; show(); };
+    $('#rm').onclick = () => { ui.reps = Math.max(0, ui.reps - 1); show(); };
+    rv.onclick = () => { ui.reps = ui.reps % 1 ? Math.floor(ui.reps) : ui.reps + 0.5; show(); };
+    $('#logBtn').onclick = () => logSet(currentNext);
+  }
+}
+
+// ---------- logging ----------
+function logSet(i) {
+  if (!i) return;
+  const L = parseLoad($('#load').value);
+  if (!L.load_text) { $('#load').focus(); return; }
+  if (!(ui.reps > 0)) return;
+  unlockAudio();
+  const ex = S.exercises.find(e => e.name === i.name);
+  const setNo = Math.max(0, ...i.today.map(s => s.set_number)) + 1;
+  const rec = {client_id:crypto.randomUUID(), workout_date:todayISO(), session_label:currentLabel(),
+    exercise:i.name, exercise_id:ex?.id ?? null, set_number:setNo, ...L, reps:ui.reps};
+  S.pending.push(rec);
+  if (S.focus?.name === i.name && i.today.length + 1 >= i.planned) S.focus = null;
+  ui.forName = null;
+  startTimer(); save(); render();
+  toast(`Logged ${loadDisplay(rec)} × ${fmtReps(rec.reps)}`, () => undo(rec.client_id));
+  sync();
+  requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
+}
+
+function undo(id) {
+  const p = S.pending.findIndex(s => s.client_id === id);
+  if (p >= 0) S.pending.splice(p, 1); else S.deletes.push(id);
+  ui.forName = null; stopTimer(); save(); render(); sync();
+}
+
+let toastH;
+function toast(msg, onUndo) {
+  document.querySelector('.toast')?.remove();
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.innerHTML = `<span>${esc(msg)}</span>${onUndo ? '<button>Undo</button>' : ''}`;
+  document.body.appendChild(d);
+  if (onUndo) d.querySelector('button').onclick = () => { d.remove(); onUndo(); };
+  clearTimeout(toastH); toastH = setTimeout(() => d.remove(), 5000);
+}
+
+// ---------- sync ----------
+async function sync() {
+  if (syncing || !sb || !session || !navigator.onLine) { renderStatus(); return; }
+  syncing = true; renderStatus();
+  try {
+    for (const id of [...S.deletes]) {
+      const {error} = await sb.from('sets').delete().eq('client_id', id);
+      if (error) throw error;
+      S.deletes = S.deletes.filter(x => x !== id);
+      S.history = S.history.filter(s => s.client_id !== id);
+      save();
+    }
+    const wids = {};
+    for (const rec of [...S.pending]) {
+      let wid = wids[rec.workout_date];
+      if (!wid) {
+        const {data, error} = await sb.from('workouts')
+          .upsert({workout_date:rec.workout_date, session_label:rec.session_label}, {onConflict:'workout_date'})
+          .select('id').single();
+        if (error) throw error;
+        wid = wids[rec.workout_date] = data.id;
+      }
+      const exId = rec.exercise_id ?? S.exercises.find(e => e.name === rec.exercise)?.id;
+      const {error} = await sb.from('sets').upsert({
+        client_id:rec.client_id, workout_id:wid, exercise_id:exId, set_number:rec.set_number,
+        load_text:rec.load_text, load_value:rec.load_value, load_unit:rec.load_unit, reps:rec.reps
+      }, {onConflict:'client_id', ignoreDuplicates:true});
+      if (error) throw error;
+      S.pending = S.pending.filter(s => s.client_id !== rec.client_id);
+      S.history.push(rec);
+      save();
+    }
+  } catch (e) { console.warn('sync failed', e); }
+  syncing = false; save(); renderStatus();
+}
+
+async function fetchAll() {
+  if (!sb || !session || !navigator.onLine) return;
+  const [ex, tp, log] = await Promise.all([
+    sb.from('exercises').select('id,name,default_unit').order('id'),
+    sb.from('session_templates').select('session_label,position,exercises(name)').order('position'),
+    sb.from('set_log').select('*').order('workout_date').order('set_number')
+  ]);
+  const err = ex.error || tp.error || log.error;
+  if (err) throw err;
+  S.exercises = ex.data;
+  S.templates = {};
+  for (const r of tp.data) (S.templates[r.session_label] ??= []).push(r.exercises.name);
+  S.history = log.data.map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)}));
+  save();
+}
+
+async function refreshAll() {
+  try { await sync(); await fetchAll(); render(); } catch (e) { console.warn(e); renderStatus(); }
+}
+
+// ---------- rest timer ----------
+let tickH = null, wakeLock = null, beeped = false, actx = null;
+function unlockAudio() {
+  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
+}
+function beep() {
+  try {
+    if (actx) [0, 0.28].forEach(d => {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + d;
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + 0.2);
+    });
+  } catch {}
+  navigator.vibrate?.([200, 100, 200]);
+}
+const fmtClock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+function startTimer() { S.timerStart = Date.now(); S.timerEnd = S.timerStart + REST_MS; beeped = false; save(); runTimer(); requestWake(); }
+function stopTimer() { S.timerEnd = null; save(); clearInterval(tickH); tickH = null; $('#timer').classList.add('hidden'); releaseWake(); }
+function runTimer() { clearInterval(tickH); if (!S.timerEnd) return; $('#timer').classList.remove('hidden'); tick(); tickH = setInterval(tick, 250); }
+function tick() {
+  const left = S.timerEnd - Date.now(), el = $('#timer');
+  if (left > 0) {
+    el.classList.remove('go');
+    $('#tT').textContent = fmtClock(left);
+    $('#tL').textContent = 'Rest';
+    const total = S.timerEnd - (S.timerStart || S.timerEnd - REST_MS);
+    $('#tBar').style.width = `${100 - (left / total) * 100}%`;
+  } else {
+    el.classList.add('go');
+    $('#tT').textContent = 'Go';
+    $('#tL').textContent = `Next set · ${fmtClock(-left)} over`;
+    $('#tBar').style.width = '100%';
+    if (!beeped) { beeped = true; beep(); }
+    if (-left > 10 * 60 * 1000) stopTimer();
+  }
+}
+$('#tAdd').onclick = () => { S.timerEnd = Math.max(Date.now(), S.timerEnd) + 30000; if (S.timerEnd - S.timerStart < 30000) S.timerStart = Date.now(); beeped = false; save(); tick(); };
+$('#tSkip').onclick = stopTimer;
+async function requestWake() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+function releaseWake() { try { wakeLock?.release(); } catch {} wakeLock = null; }
+
+// ---------- progress sheet ----------
+function chartSVG(pts, numeric) {
+  const W = 340, H = 180, L = 34, R = 16, T = 18, B = 24;
+  const vs = pts.map(p => p.v);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  const mid0 = (hi + lo) / 2;
+  const minSpan = numeric ? Math.max(Math.abs(mid0) * 0.04, 0.6) : 3;
+  if (hi - lo < minSpan) { lo = mid0 - minSpan / 2; hi = mid0 + minSpan / 2; }
+  const pad = (hi - lo) * 0.18; lo -= pad; hi += pad;
+  const x = i => pts.length === 1 ? (L + W - R) / 2 : L + (W - L - R) * i / (pts.length - 1);
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const tickStep = (hi - lo) / 3;
+  const fv = v => numeric ? v.toFixed(tickStep < 1.5 ? 1 : 0) : Math.round(v * 2) / 2;
+  let g = '';
+  for (let k = 0; k < 3; k++) {
+    const v = lo + (hi - lo) * (k + 0.5) / 3, yy = y(v).toFixed(1);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.06)"/>`;
+    g += `<text class="ax" x="${L - 6}" y="${yy}" dy="3" text-anchor="end">${fv(v)}</text>`;
+  }
+  const step = pts.length <= 6 ? 1 : Math.ceil(pts.length / 5);
+  pts.forEach((p, i) => {
+    if (i % step === 0 || i === pts.length - 1)
+      g += `<text class="ax" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${fmtDate(p.date)}</text>`;
+  });
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  if (pts.length > 1) g += `<path d="${d}" fill="none" stroke="#4F7CF7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  pts.forEach((p, i) => {
+    const last = i === pts.length - 1;
+    g += `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${last ? '#4F7CF7' : '#19191B'}" stroke="#4F7CF7" stroke-width="${last ? 0 : 1.5}"/>`;
+  });
+  const lp = pts.at(-1), li = pts.length - 1;
+  g += `<text class="val" x="${x(li).toFixed(1)}" y="${(y(lp.v) - 10).toFixed(1)}" text-anchor="${pts.length > 1 ? 'end' : 'middle'}">${esc(loadDisplay(lp.best))} × ${fmtReps(lp.best.reps)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Progress over time">${g}</svg>`;
+}
+
+function openDetail(name) {
+  document.querySelector('.sheet')?.remove();
+  const t = todayISO(), sess = sessionsFor(name);
+  const numeric = sess.length > 0 && sess.every(x => x.sets.every(s => s.load_value != null));
+  const score = s => numeric ? s.load_value * (1 + s.reps / 30) : s.reps;
+  const pts = sess.map(x => {
+    const best = x.sets.reduce((a, b) => score(b) > score(a) ? b : a);
+    return {date:x.date, v:score(best), best};
+  });
+  const fmtV = v => numeric ? v.toFixed(1) : `${fmtReps(v)} reps`;
+  const pct = (a, b) => { const p = (a - b) / b * 100; return `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`; };
+  let delta = 'Log another session to see a trend';
+  if (pts.length > 1) {
+    const last = pts.at(-1), prev = pts.at(-2), first = pts[0];
+    delta = `${pct(last.v, prev.v)} vs ${fmtDate(prev.date)}`;
+    if (pts.length > 2) delta += ` · ${pct(last.v, first.v)} vs ${fmtDate(first.date)}`;
+  }
+  const isNext = currentNext?.name === name;
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.innerHTML = `<div class="wrap">
+    <header style="align-items:center"><h1>${esc(name)}</h1><button class="secondary" id="close">Close</button></header>
+    <div class="card chartcard">${pts.length ? `
+      <p class="metric">${numeric ? 'Strength score, best set' : 'Reps, best set'}</p>
+      <div class="bigval">${fmtV(pts.at(-1).v)}</div>
+      <div class="delta">${delta}</div>
+      ${chartSVG(pts, numeric)}
+      <p class="note">${numeric
+        ? 'Score = load × (1 + reps ÷ 30). It goes up when you add weight or reps. Levels and kg are scored separately, so compare this exercise only with itself.'
+        : 'This exercise uses pin settings, so it’s tracked by reps for now.'}</p>`
+      : '<div class="empty">No sets logged yet.</div>'}
+    </div>
+    ${isNext ? '' : `<button class="primary" id="doNext" style="margin-top:12px">Do this next</button>`}
+    <div class="hist">${[...sess].reverse().map(x => `<div class="row"><span class="d">${fmtDate(x.date)}${x.label ? ` · ${esc(x.label)}` : ''}</span><span class="s">${esc(fmtSets(x.sets))}</span></div>`).join('')}</div>
+  </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#close').onclick = () => el.remove();
+  const dn = el.querySelector('#doNext');
+  if (dn) dn.onclick = () => {
+    S.focus = {date:t, name}; ui.forName = null; save(); el.remove(); render();
+    requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
+  };
+}
+
+// ---------- sign in ----------
+function showAuth(msg = '') {
+  $('#app').innerHTML = `<div class="auth">
+    <h1>Gym</h1><p class="sub" style="margin-bottom:24px">Sign in to save your sessions.</p>
+    <div class="field"><label for="em">Email</label><input id="em" type="email" value="${esc(OWNER)}" autocomplete="username"></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <div class="msg" id="amsg">${esc(msg)}</div>
+    <button class="primary" id="signin">Sign in</button>
+    <div class="row2"><button class="secondary" id="signup">Create account</button>${S.history.length ? '<button class="secondary" id="skip">Use offline</button>' : ''}</div>
+  </div>`;
+  const say = m => $('#amsg').textContent = m;
+  const creds = () => ({email:$('#em').value.trim(), password:$('#pw').value});
+  $('#signin').onclick = async () => {
+    if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
+    say('Signing in');
+    const {data, error} = await sb.auth.signInWithPassword(creds());
+    if (error) return say(/confirm/i.test(error.message) ? 'Confirm your email first. Check your inbox.' : error.message);
+    session = data.session; start();
+  };
+  $('#signup').onclick = async () => {
+    if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
+    const c = creds();
+    if (c.password.length < 8) return say('Use a password of at least 8 characters.');
+    say('Creating account');
+    const {data, error} = await sb.auth.signUp({...c, options:{emailRedirectTo: location.origin + location.pathname}});
+    if (error) return say(error.message);
+    if (data.session) { session = data.session; return start(); }
+    say('Check your inbox for a confirmation email, then come back and sign in.');
+  };
+  $('#skip') && ($('#skip').onclick = () => start());
+}
+
+// ---------- boot ----------
+async function start() {
+  if (S.timerEnd && S.timerEnd < Date.now()) beeped = true;
+  render(); runTimer();
+  await refreshAll();
+}
+
+async function boot() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  try {
+    const m = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    sb = m.createClient(SB_URL, SB_KEY, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}});
+    session = (await sb.auth.getSession()).data.session;
+    sb.auth.onAuthStateChange((_e, s) => { session = s; });
+  } catch (e) { console.warn('Supabase not loaded, running from saved data', e); }
+  if (!session && !S.history.length) return showAuth();
+  start();
+}
+
+window.addEventListener('online', refreshAll);
+window.addEventListener('offline', renderStatus);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.timerEnd) { requestWake(); tick(); }
+  if ($('.list')) render();
+  sync();
+});
+
+boot();
+</script>
+</body>
+</html>
