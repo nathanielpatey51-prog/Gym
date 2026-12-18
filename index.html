@@ -156,6 +156,33 @@ details.notes textarea{width:100%;margin-top:8px;background:var(--raised);border
 .minihead{display:flex;justify-content:space-between;font-size:14px}
 .seg.range{margin:4px 0 8px}
 .seg.range button{padding:6px 4px;font-size:12px}
+body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;display:flex;background:rgba(20,20,21,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
+.tabbar button{flex:1;height:44px;border-radius:var(--r-sm);color:var(--muted);font-size:13px;font-weight:500}
+.tabbar button.on{color:var(--text);background:var(--raised)}
+.timer{bottom:calc(env(safe-area-inset-bottom) + 58px)!important}
+.toast{bottom:calc(env(safe-area-inset-bottom) + 140px)!important}
+.daynav{display:inline-flex;align-items:center;gap:10px}
+.daynav button{font-size:20px;color:var(--text2);padding:0 6px}.daynav button:disabled{opacity:.25}
+.macs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.macs.small{grid-template-columns:repeat(4,1fr)}
+.mac{background:var(--raised);border-radius:var(--r-sm);padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.ml{font-size:12px;color:var(--muted)}.mv{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.macs.small .mv{font-size:14px}
+.caf{display:flex;align-items:baseline;gap:8px;margin-top:12px;font-size:14px;color:var(--text2)}.caf b{color:var(--text);font-weight:600}.caf .muted{margin-left:auto;font-size:12px;color:var(--muted)}
+.microlist{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin-top:8px;font-size:13px}.microlist div{display:flex;justify-content:space-between;color:var(--text2)}.microlist b{color:var(--text);font-weight:500}
+.actions.two{grid-template-columns:1fr 1fr!important;margin-top:12px}.actions.two .primary{height:44px;font-size:15px}
+.search{width:100%;height:48px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);padding:0 12px;font-size:16px;outline:none}
+.nutgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nutgrid .field input,.sheet.food .field input{height:44px;font-size:16px}
+.reader{width:100%;min-height:220px;background:#000;border-radius:var(--r);overflow:hidden}
+.nrow{display:grid;grid-template-columns:52px 1fr 64px 84px;align-items:center;gap:8px;width:100%;padding:7px 0;font-size:13px;text-align:left}
+.nd{color:var(--text2)}.nv{text-align:right;font-variant-numeric:tabular-nums}.nt{text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.nbar{height:8px;background:var(--raised);border-radius:4px;overflow:hidden}.nbar span{display:block;height:100%;background:var(--accent);border-radius:4px}
+.icard{margin-top:8px}
+.sheet.food .field{margin-bottom:12px}
+.sheet.food .inputs .field{margin-bottom:0}
+.sheet input[type=time],.sheet input[type=datetime-local]{width:100%;height:44px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);padding:0 10px;font-size:16px}
 </style>
 </head>
 <body>
@@ -308,7 +335,7 @@ function plan() {
 
 // ---------- rendering ----------
 function statusHTML() {
-  const n = S.pending.length + S.deletes.length;
+  const n = S.pending.length + S.deletes.length + (S.q?.length || 0);
   if (!navigator.onLine) return `<span class="dot wait"></span>Offline${n ? ` · ${n} to save` : ''}`;
   if (!session) return `<span class="dot"></span>Sign in to save`;
   if (syncing) return `<span class="dot"></span>Saving`;
@@ -366,7 +393,7 @@ function smallCard(i) {
     <div class="grow"><div class="name">${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>${right}</button>`;
 }
 
-function render() {
+function renderGym() {
   const t = todayISO(), {label, items, next} = plan();
   currentNext = next;
   const done = items.filter(i => i.done).length;
@@ -626,6 +653,7 @@ async function sync() {
       S.history.push({...rec, exercise_id:exId});
       save();
     }
+    await syncQueue();
   } catch (e) { console.warn('sync failed', e); }
   syncing = false; save(); renderStatus();
 }
@@ -646,10 +674,11 @@ async function fetchAll() {
   for (const r of tp.data) (S.templates[r.session_label] ??= []).push(r.exercises.name);
   S.history = log.data.map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)}));
   save();
+  await fetchMore();
 }
 
 async function refreshAll() {
-  try { await sync(); await fetchAll(); if ($('.list') && !$('.sheet')) render(); } catch (e) { console.warn(e); renderStatus(); }
+  try { await sync(); await fetchAll(); if ($('#app .wrap') && !$('.sheet') && !$('.modal')) render(); } catch (e) { console.warn(e); renderStatus(); }
 }
 
 // ---------- rest timer ----------
@@ -706,7 +735,7 @@ function axisRange(vals, minSpan) {
   return [lo - pad, hi + pad];
 }
 
-function chartSVG(pts, numeric) {
+function chartSVG(pts, numeric, lastLabel) {
   const W = 340, H = 180, L = 34, R = 16, T = 18, B = 24;
   const vs = pts.map(p => p.v);
   const [lo, hi] = axisRange(vs, numeric ? Math.max(Math.abs((Math.max(...vs) + Math.min(...vs)) / 2) * 0.04, 0.6) : 3);
@@ -732,7 +761,7 @@ function chartSVG(pts, numeric) {
     g += `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${last ? '#4F7CF7' : '#19191B'}" stroke="#4F7CF7" stroke-width="${last ? 0 : 1.5}"/>`;
   });
   const lp = pts.at(-1), li = pts.length - 1;
-  g += `<text class="val" x="${x(li).toFixed(1)}" y="${(y(lp.v) - 10).toFixed(1)}" text-anchor="${pts.length > 1 ? 'end' : 'middle'}">${esc(loadDisplay(lp.best))} × ${fmtReps(lp.best.reps)}</text>`;
+  g += `<text class="val" x="${x(li).toFixed(1)}" y="${(y(lp.v) - 10).toFixed(1)}" text-anchor="${pts.length > 1 ? 'end' : 'middle'}">${esc(lastLabel ?? `${loadDisplay(lp.best)} × ${fmtReps(lp.best.reps)}`)}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Progress over time">${g}</svg>`;
 }
 
@@ -1044,6 +1073,395 @@ function openMuscles(chosen) {
   el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open, muscleList));
 }
 
+// ================= tabs, food, sleep, insights =================
+const TABS = [['gym','Gym'],['food','Food'],['sleep','Sleep'],['insights','Insights']];
+const NUTS = [ // key, label, unit, decimals, micro?
+  ['kcal','Calories','kcal',0], ['protein','Protein','g',1], ['carbs','Carbs','g',1], ['sugar','Sugar','g',1],
+  ['fat','Fat','g',1], ['satfat','Sat fat','g',1], ['fibre','Fibre','g',1], ['salt','Salt','g',2], ['caffeine_mg','Caffeine','mg',0],
+  ['vitc_mg','Vitamin C','mg',0,1], ['vitd_ug','Vitamin D','µg',1,1], ['b12_ug','Vitamin B12','µg',1,1], ['calcium_mg','Calcium','mg',0,1],
+  ['iron_mg','Iron','mg',1,1], ['magnesium_mg','Magnesium','mg',0,1], ['potassium_mg','Potassium','mg',0,1], ['zinc_mg','Zinc','mg',1,1],
+];
+const uuid = () => crypto.randomUUID();
+const dayOfTs = ts => new Date(ts).toLocaleDateString('en-CA');
+const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
+const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
+for (const k of ['foods','foodLog','sleep','weights','q']) S[k] ??= [];
+S.tab ??= 'gym'; S.foodDay = null;
+
+function queue(t, op, payload) { S.q.push(op === 'delete' ? {t, op, id:payload} : {t, op, row:payload}); save(); sync(); }
+async function syncQueue() {
+  for (const item of [...S.q]) {
+    const res = item.op === 'delete' ? await sb.from(item.t).delete().eq('id', item.id) : await sb.from(item.t).upsert(item.row);
+    if (res.error) throw res.error;
+    S.q.shift(); save();
+  }
+}
+async function fetchMore() {
+  if (S.q.length) return; // local changes still waiting: keep them
+  const since = new Date(Date.now() - 400 * 86400000).toISOString();
+  const [f, l, sl, w] = await Promise.all([
+    sb.from('foods').select('*').order('name'),
+    sb.from('food_log').select('*').gte('eaten_at', since).order('eaten_at'),
+    sb.from('sleep_log').select('*').gte('bed_at', since).order('bed_at'),
+    sb.from('body_weight').select('*').order('measured_on'),
+  ]);
+  const err = f.error || l.error || sl.error || w.error;
+  if (err) throw err;
+  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)}))});
+  save();
+}
+
+function tabBar() {
+  return `<nav class="tabbar">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+}
+function bindTabs() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; save(); document.querySelectorAll('.sheet,.modal').forEach(x => x.remove()); render(); scrollTo(0, 0); });
+}
+function render() {
+  autoWake();
+  if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else renderGym();
+  $('#app').insertAdjacentHTML('beforeend', tabBar());
+  bindTabs();
+}
+const head = (title, sub, right = '') => `<header><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="headright"><button class="status" id="sync">${statusHTML()}</button>${right}</div></header>`;
+const bindSync = () => { const b = $('#sync'); if (b) b.onclick = () => { if (!session) return showAuth(); refreshAll(); }; };
+
+// ---------- food ----------
+const scale = (per100, g) => Object.fromEntries(Object.entries(per100 || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, Math.round(Number(v) * g) / 100]));
+const sumN = rows => rows.reduce((a, r) => { for (const [k, v] of Object.entries(r.nutrients || {})) a[k] = (a[k] || 0) + Number(v); return a; }, {});
+const logOn = day => S.foodLog.filter(r => dayOfTs(r.eaten_at) === day).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+
+function renderFood() {
+  const day = S.foodDay || todayISO(), rows = logOn(day), tot = sumN(rows);
+  const bar = (k, label, unit, d) => `<div class="mac"><span class="ml">${label}</span><span class="mv">${num(tot[k], d)}${unit}</span></div>`;
+  const micros = NUTS.filter(n => n[4] && tot[n[0]]);
+  const isToday = day === todayISO();
+  let h = `<div class="wrap">${head('Food', `<span class="daynav"><button id="dPrev" aria-label="Previous day">‹</button>${isToday ? 'Today' : fmtDay(day)}<button id="dNext" ${isToday ? 'disabled' : ''} aria-label="Next day">›</button></span>`)}
+    <div class="card chartcard">
+      <p class="metric">Calories</p><div class="bigval">${num(tot.kcal)} kcal</div>
+      <div class="macs">${bar('protein','Protein','g',0)}${bar('carbs','Carbs','g',0)}${bar('fat','Fat','g',0)}</div>
+      <div class="macs small">${bar('fibre','Fibre','g',0)}${bar('sugar','Sugar','g',0)}${bar('satfat','Sat fat','g',0)}${bar('salt','Salt','g',1)}</div>
+      <div class="caf"><span>Caffeine</span><b>${num(tot.caffeine_mg)} mg</b>${lastCaffeine(day)}</div>
+      ${micros.length ? `<details class="notes"><summary>Vitamins and minerals</summary><div class="microlist">${micros.map(n => `<div><span>${n[1]}</span><b>${num(tot[n[0]], n[3])} ${n[2]}</b></div>`).join('')}</div><p class="note">Only from foods whose labels list them, so treat as a floor.</p></details>` : ''}
+    </div>
+    <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${num(r.grams)} ${S.foods.find(f => f.id === r.food_id)?.unit || 'g'} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
+    <div class="actions two"><button class="secondary" id="scanBtn">Scan barcode</button><button class="primary" id="addFood">+ Add food</button></div></div></div>`;
+  $('#app').innerHTML = h; bindSync();
+  $('#dPrev').onclick = () => { S.foodDay = isoOffset(day, -1); render(); };
+  $('#dNext').onclick = () => { const n = isoOffset(day, 1); S.foodDay = n >= todayISO() ? null : n; render(); };
+  $('#addFood').onclick = () => openFoodPicker();
+  $('#scanBtn').onclick = () => openScanner();
+  document.querySelectorAll('[data-entry]').forEach(b => b.onclick = () => openEntry(S.foodLog.find(r => r.id === b.dataset.entry)));
+}
+function lastCaffeine(day) {
+  const c = logOn(day).filter(r => Number(r.nutrients?.caffeine_mg) > 0).at(-1);
+  return c ? `<span class="muted">last at ${hhmm(c.eaten_at)}</span>` : '';
+}
+
+function sheet(html, cls = '') {
+  document.querySelector('.sheet.food')?.remove();
+  const el = document.createElement('div'); el.className = `sheet food ${cls}`; el.innerHTML = `<div class="wrap">${html}</div>`;
+  document.body.appendChild(el);
+  el.querySelector('#close')?.addEventListener('click', () => { stopScan(); el.remove(); });
+  return el;
+}
+function lastGrams(food) { const r = [...S.foodLog].reverse().find(x => x.food_id === food.id); return r ? Number(r.grams) : Number(food.usual_grams) || 100; }
+
+function openFoodPicker(q = '') {
+  const used = {}; for (const r of S.foodLog) used[r.food_id] = r.eaten_at;
+  const foods = [...S.foods].sort((a, b) => (used[b.id] || '').localeCompare(used[a.id] || '') || a.name.localeCompare(b.name));
+  const el = sheet(`<header style="align-items:center"><h1>Add food</h1><button class="secondary" id="close">Close</button></header>
+    <input class="search" id="fq" placeholder="Search your foods" value="${esc(q)}" autocomplete="off">
+    <div class="actions two" style="margin:10px 0 14px"><button class="secondary" id="pScan">Scan barcode</button><button class="secondary" id="pNew">New food</button></div>
+    <div class="list" id="flist"></div>`);
+  const draw = () => {
+    const s = el.querySelector('#fq').value.trim().toLowerCase();
+    const list = foods.filter(f => !s || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(s)).slice(0, 60);
+    el.querySelector('#flist').innerHTML = list.length ? list.map(f => `<button class="card small" data-food="${f.id}"><div class="grow"><div class="name">${esc(f.name)}</div><div class="meta">${esc(f.brand ? f.brand + ' · ' : '')}${num(f.per100?.kcal)} kcal · ${num(f.per100?.protein, 1)} g protein per 100 ${f.unit}</div></div>${used[f.id] ? `<span class="tick">${num(lastGrams(f))} ${f.unit}</span>` : ''}</button>`).join('')
+      : `<div class="empty">No match. Scan it or add it as a new food.</div>`;
+    el.querySelectorAll('[data-food]').forEach(b => b.onclick = () => openAmount(S.foods.find(f => f.id === b.dataset.food)));
+  };
+  el.querySelector('#fq').oninput = draw; draw();
+  el.querySelector('#pScan').onclick = () => openScanner();
+  el.querySelector('#pNew').onclick = () => openFoodForm({name:el.querySelector('#fq').value.trim()});
+}
+
+function openAmount(food, entry = null) {
+  const g0 = entry ? Number(entry.grams) : lastGrams(food);
+  const t0 = entry ? new Date(entry.eaten_at) : new Date();
+  const el = sheet(`<header style="align-items:center"><div style="min-width:0"><h1>${esc(food.name)}</h1><div class="sub">${esc(food.brand || (food.source === 'reference' ? 'Standard values' : food.source === 'openfoodfacts' ? 'From Open Food Facts' : 'Your food'))}</div></div><button class="secondary" id="close">Close</button></header>
+    <div class="inputs"><div class="field"><label for="ag">Amount (${food.unit})</label><input id="ag" inputmode="decimal" value="${num(g0, 1)}"></div>
+      <div class="field"><label for="at">Time</label><input id="at" type="time" value="${String(t0.getHours()).padStart(2, '0')}:${String(t0.getMinutes()).padStart(2, '0')}"></div></div>
+    <div class="card chartcard" id="aprev"></div>
+    <button class="primary" id="aSave" style="margin-top:12px">${entry ? 'Save changes' : 'Add'}</button>
+    <button class="secondary wide" id="aEdit">Edit this food’s values</button>`);
+  const g = () => Number(el.querySelector('#ag').value.replace(',', '.'));
+  const prev = () => { const n = scale(food.per100, g() || 0); el.querySelector('#aprev').innerHTML = `<div class="macs">${[['kcal','kcal',0],['protein','protein',1],['carbs','carbs',1],['fat','fat',1]].map(([k, l, d]) => `<div class="mac"><span class="ml">${l}</span><span class="mv">${num(n[k], d)}</span></div>`).join('')}</div>${n.caffeine_mg ? `<div class="caf"><span>Caffeine</span><b>${num(n.caffeine_mg)} mg</b></div>` : ''}`; };
+  el.querySelector('#ag').oninput = prev; prev();
+  el.querySelector('#aEdit').onclick = () => openFoodForm(food);
+  el.querySelector('#aSave').onclick = () => {
+    const grams = g(); if (!(grams > 0)) return el.querySelector('#ag').focus();
+    const [hh, mm] = el.querySelector('#at').value.split(':').map(Number);
+    const when = new Date(entry ? entry.eaten_at : (S.foodDay ? S.foodDay + 'T12:00:00' : Date.now())); when.setHours(hh || 0, mm || 0, 0, 0);
+    const row = {id: entry?.id || uuid(), eaten_at: when.toISOString(), food_id: food.id, food_name: food.name, grams, nutrients: scale(food.per100, grams)};
+    S.foodLog = S.foodLog.filter(r => r.id !== row.id); S.foodLog.push(row);
+    queue('food_log', 'upsert', row); el.remove(); render();
+    toast(`${entry ? 'Updated' : 'Added'} ${food.name}`, entry ? null : () => { S.foodLog = S.foodLog.filter(r => r.id !== row.id); queue('food_log', 'delete', row.id); render(); });
+  };
+}
+
+function openEntry(r) {
+  if (!r) return;
+  const food = S.foods.find(f => f.id === r.food_id) || {id:r.food_id, name:r.food_name, unit:'g', per100:Object.fromEntries(Object.entries(r.nutrients || {}).map(([k, v]) => [k, v * 100 / r.grams]))};
+  openAmount(food, r);
+  const el = $('.sheet.food');
+  el.querySelector('.wrap').insertAdjacentHTML('beforeend', `<button class="secondary wide" id="aDel">Remove from log</button>`);
+  el.querySelector('#aDel').onclick = () => { S.foodLog = S.foodLog.filter(x => x.id !== r.id); queue('food_log', 'delete', r.id); el.remove(); render(); toast('Removed', () => { S.foodLog.push(r); queue('food_log', 'upsert', r); render(); }); };
+}
+
+function openFoodForm(f = {}) {
+  const p = f.per100 || {};
+  const fields = NUTS.map(([k, l, u, , micro]) => `<div class="field ${micro ? 'micro' : ''}"><label for="n_${k}">${l} (${u})</label><input id="n_${k}" inputmode="decimal" value="${p[k] ?? ''}"></div>`).join('');
+  const el = sheet(`<header style="align-items:center"><h1>${f.id ? 'Edit food' : 'New food'}</h1><button class="secondary" id="close">Close</button></header>
+    <div class="field"><label for="fn">Name</label><input id="fn" value="${esc(f.name || '')}" autocomplete="off"></div>
+    <div class="field"><label for="fb">Brand (optional)</label><input id="fb" value="${esc(f.brand || '')}" autocomplete="off"></div>
+    <div class="inputs"><div class="field"><label>Per 100</label><div class="seg wide" id="fu"><button data-u="g" class="${f.unit !== 'ml' ? 'on' : ''}">g</button><button data-u="ml" class="${f.unit === 'ml' ? 'on' : ''}">ml</button></div></div>
+      <div class="field"><label for="fg">Usual amount</label><input id="fg" inputmode="decimal" value="${f.usual_grams ?? ''}"></div></div>
+    <p class="group">Values per 100 g or ml, as on the label. Leave blank what it doesn’t say.</p>
+    <div class="nutgrid">${fields}</div>
+    ${f.barcode ? `<p class="note">Barcode ${esc(f.barcode)}</p>` : ''}
+    <button class="primary" id="fSave" style="margin-top:12px">Save food</button>`);
+  let unit = f.unit === 'ml' ? 'ml' : 'g';
+  el.querySelectorAll('#fu button').forEach(b => b.onclick = () => { unit = b.dataset.u; el.querySelectorAll('#fu button').forEach(x => x.classList.toggle('on', x === b)); });
+  el.querySelector('#fSave').onclick = () => {
+    const name = el.querySelector('#fn').value.trim(); if (!name) return el.querySelector('#fn').focus();
+    const per100 = {}; for (const [k] of NUTS) { const v = el.querySelector('#n_' + k).value.replace(',', '.').trim(); if (v !== '' && !isNaN(v)) per100[k] = Number(v); }
+    const row = {id: f.id || uuid(), name, brand: el.querySelector('#fb').value.trim() || null, barcode: f.barcode || null,
+      source: f.id && f.source !== 'reference' ? (f.source || 'custom') : f.source === 'openfoodfacts' ? 'openfoodfacts' : 'custom', per100, unit, usual_grams: Number(el.querySelector('#fg').value) || null};
+    S.foods = S.foods.filter(x => x.id !== row.id); S.foods.push(row); queue('foods', 'upsert', row);
+    openAmount(row);
+  };
+}
+
+// Barcode: camera scan, then your foods, then Open Food Facts, else a new food with the barcode filled in.
+let scanner = null;
+function stopScan() { try { scanner?.stop().catch(() => {}); } catch {} scanner = null; }
+async function loadScanLib() {
+  if (window.Html5Qrcode) return;
+  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+}
+async function openScanner() {
+  const el = sheet(`<header style="align-items:center"><h1>Scan barcode</h1><button class="secondary" id="close">Close</button></header>
+    <div id="reader" class="reader"></div><p class="note" id="scanMsg">Point the camera at the barcode.</p>
+    <div class="field" style="margin-top:12px"><label for="bcode">Or type the number</label><input id="bcode" inputmode="numeric"></div>
+    <button class="secondary wide" id="bGo">Look it up</button>`);
+  el.querySelector('#bGo').onclick = () => { const c = el.querySelector('#bcode').value.trim(); if (c) gotCode(c); };
+  try {
+    await loadScanLib();
+    const F = window.Html5QrcodeSupportedFormats;
+    scanner = new window.Html5Qrcode('reader', {formatsToSupport:[F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose:false});
+    await scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260, height:130}}, code => { stopScan(); gotCode(code); });
+  } catch (e) { el.querySelector('#scanMsg').textContent = 'Camera not available here. Type the barcode number instead.'; }
+}
+async function gotCode(code) {
+  code = String(code).replace(/\D/g, '');
+  const mine = S.foods.find(f => f.barcode === code);
+  if (mine) return openAmount(mine);
+  const msg = $('#scanMsg'); if (msg) msg.textContent = `Looking up ${code}…`;
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,nutriments,serving_quantity,quantity`);
+    const d = await r.json();
+    if (d.status === 1 && d.product) {
+      const p = d.product, n = p.nutriments || {}, g = k => (typeof n[k] === 'number' ? n[k] : n[k] != null && !isNaN(n[k]) ? Number(n[k]) : null);
+      const per100 = {}, put = (k, v, f = 1) => { if (v != null) per100[k] = Math.round(v * f * 100) / 100; };
+      put('kcal', g('energy-kcal_100g') ?? (g('energy_100g') != null ? g('energy_100g') / 4.184 : null)); put('protein', g('proteins_100g')); put('carbs', g('carbohydrates_100g'));
+      put('sugar', g('sugars_100g')); put('fat', g('fat_100g')); put('satfat', g('saturated-fat_100g')); put('fibre', g('fiber_100g'));
+      put('salt', g('salt_100g') ?? (g('sodium_100g') != null ? g('sodium_100g') * 2.5 : null));
+      const caf = g('caffeine_100g'); if (caf != null) put('caffeine_mg', caf > 1 ? caf : caf * 1000);
+      for (const [k, off, f] of [['vitc_mg','vitamin-c_100g',1000],['vitd_ug','vitamin-d_100g',1e6],['b12_ug','vitamin-b12_100g',1e6],['calcium_mg','calcium_100g',1000],['iron_mg','iron_100g',1000],['magnesium_mg','magnesium_100g',1000],['potassium_mg','potassium_100g',1000],['zinc_mg','zinc_100g',1000]]) put(k, g(off), f);
+      const ml = /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
+      return openFoodForm({name: p.product_name || 'Scanned food', brand: (p.brands || '').split(',')[0] || null, barcode: code, source: 'openfoodfacts', per100, unit: ml ? 'ml' : 'g', usual_grams: Number(p.serving_quantity) || null});
+    }
+  } catch (e) { console.warn(e); }
+  toast('Not found. Add it from the label.');
+  openFoodForm({barcode: code});
+}
+
+// ---------- sleep and body ----------
+const isWorkday = iso => { const w = new Date(iso + 'T12:00:00').getDay(); return w >= 1 && w <= 5; };
+const openSleep = () => S.sleep.filter(s => !s.wake_at).sort((a, b) => b.bed_at.localeCompare(a.bed_at))[0];
+// A night with no wake tap: on a workday morning assume 6:15, else leave it open (tap or edit to fill in).
+function autoWake() {
+  for (const s of S.sleep.filter(x => !x.wake_at)) {
+    const bed = new Date(s.bed_at), morning = new Date(bed); if (bed.getHours() >= 12) morning.setDate(morning.getDate() + 1);
+    const iso = morning.toLocaleDateString('en-CA'); morning.setHours(6, 15, 0, 0);
+    if (isWorkday(iso) && Date.now() > morning.getTime() + 4 * 3600000 && morning > bed) {
+      s.wake_at = morning.toISOString(); s.wake_assumed = true; S.q.push({t:'sleep_log', op:'upsert', row:{...s}}); save();
+    }
+  }
+}
+function sleepTap(kind) {
+  const now = new Date().toISOString(), open = openSleep();
+  if (kind === 'up') {
+    if (!open) return toast('No bedtime logged. Edit a night to add one.');
+    open.wake_at = now; open.wake_assumed = false; queue('sleep_log', 'upsert', {...open});
+    toast(`Morning. Slept ${hrs(Date.parse(now) - Date.parse(open.bed_at))}`);
+  } else {
+    if (open && Date.now() - Date.parse(open.bed_at) < 3 * 3600000) { open.bed_at = now; queue('sleep_log', 'upsert', {...open}); toast('Bedtime moved to now'); }
+    else { const row = {id:uuid(), bed_at:now, wake_at:null, wake_assumed:false}; S.sleep.push(row); queue('sleep_log', 'upsert', row); toast('Night night. Bedtime logged', () => { S.sleep = S.sleep.filter(x => x.id !== row.id); queue('sleep_log', 'delete', row.id); render(); }); }
+  }
+  render();
+}
+function renderSleep() {
+  const open = openSleep(), nights = [...S.sleep].filter(s => s.wake_at).sort((a, b) => b.bed_at.localeCompare(a.bed_at)).slice(0, 14);
+  const dur = s => Date.parse(s.wake_at) - Date.parse(s.bed_at);
+  const wk = nights.filter(s => Date.now() - Date.parse(s.wake_at) < 7 * 86400000);
+  const avg = wk.length ? wk.reduce((a, s) => a + dur(s), 0) / wk.length : 0;
+  const maxD = Math.max(9 * 3600000, ...nights.map(dur));
+  const lastW = S.weights.at(-1);
+  let h = `<div class="wrap">${head('Sleep', wk.length ? `Average ${hrs(avg)} over ${wk.length} night${wk.length > 1 ? 's' : ''}` : 'Tap when you go to bed and when you get up')}
+    <div class="card chartcard">
+      ${open ? `<p class="metric">In bed since ${hhmm(open.bed_at)}</p><div class="bigval">${hrs(Date.now() - Date.parse(open.bed_at))}</div><button class="primary" id="sUp" style="margin-top:12px">I’m up</button>`
+        : `<p class="metric">Not in bed</p><button class="primary" id="sBed" style="margin-top:8px">Going to bed</button>`}
+      <p class="note">No tap in the morning? On workdays it assumes you were up at 6:15.</p>
+    </div>
+    <p class="group" style="margin-top:20px">Last 14 nights · tap one to fix times</p>
+    <div class="card chartcard">${nights.length ? nights.map(s => `<button class="nrow" data-night="${s.id}"><span class="nd">${fmtDate(dayOfTs(s.wake_at))}</span><span class="nbar"><span style="width:${dur(s) / maxD * 100}%"></span></span><span class="nv">${hrs(dur(s))}${s.wake_assumed ? '*' : ''}</span><span class="nt">${hhmm(s.bed_at)}–${hhmm(s.wake_at)}</span></button>`).join('') + (nights.some(s => s.wake_assumed) ? '<p class="note">* wake time assumed (6:15)</p>' : '') : '<div class="empty">No nights yet.</div>'}</div>
+    <p class="group" style="margin-top:20px">Bodyweight</p>
+    <div class="card chartcard"><div class="inputs" style="margin:0"><div class="field"><label for="wkg">Today (kg)</label><input id="wkg" inputmode="decimal" value="${S.weights.find(w => w.measured_on === todayISO())?.kg ?? ''}" placeholder="${lastW ? num(lastW.kg, 1) : ''}"></div>
+      <div class="field"><label>&nbsp;</label><button class="secondary wide" id="wSave" style="margin:0;height:52px">Save</button></div></div>
+      ${S.weights.length > 1 ? chartSVG(S.weights.slice(-30).map(w => ({date:w.measured_on, v:w.kg})), true, num(lastW.kg, 1) + ' kg') : lastW ? `<p class="note">Last: ${num(lastW.kg, 1)} kg on ${fmtDate(lastW.measured_on)}</p>` : '<p class="note">Weekly is plenty. Same time of day, ideally.</p>'}
+    </div>
+    <details class="notes"><summary>Links for iPhone Shortcuts</summary><p class="note">If you set up Sleep Focus or Shortcuts later, these open the app and log straight away:<br>${esc(location.origin + location.pathname)}?sleep=bed<br>${esc(location.origin + location.pathname)}?sleep=up</p></details>
+  </div>`;
+  $('#app').innerHTML = h; bindSync();
+  $('#sBed')?.addEventListener('click', () => sleepTap('bed'));
+  $('#sUp')?.addEventListener('click', () => sleepTap('up'));
+  $('#wSave').onclick = () => {
+    const kg = Number($('#wkg').value.replace(',', '.')); if (!(kg > 20 && kg < 400)) return $('#wkg').focus();
+    const ex = S.weights.find(w => w.measured_on === todayISO()), row = {id: ex?.id || uuid(), measured_on: todayISO(), kg};
+    S.weights = S.weights.filter(w => w.id !== row.id); S.weights.push(row); S.weights.sort((a, b) => a.measured_on.localeCompare(b.measured_on));
+    queue('body_weight', 'upsert', row); render(); toast(`Saved ${num(kg, 1)} kg`);
+  };
+  document.querySelectorAll('[data-night]').forEach(b => b.onclick = () => editNight(S.sleep.find(s => s.id === b.dataset.night)));
+}
+function editNight(s) {
+  const loc = ts => { const d = new Date(ts); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const el = sheet(`<header style="align-items:center"><h1>Fix night</h1><button class="secondary" id="close">Close</button></header>
+    <div class="field"><label for="eb">Went to bed</label><input id="eb" type="datetime-local" value="${loc(s.bed_at)}"></div>
+    <div class="field" style="margin-top:12px"><label for="ew">Got up</label><input id="ew" type="datetime-local" value="${s.wake_at ? loc(s.wake_at) : ''}"></div>
+    <button class="primary" id="eSave" style="margin-top:16px">Save</button><button class="secondary wide" id="eDel">Delete this night</button>`);
+  el.querySelector('#eSave').onclick = () => {
+    const b = new Date(el.querySelector('#eb').value), w = el.querySelector('#ew').value ? new Date(el.querySelector('#ew').value) : null;
+    if (isNaN(b) || (w && !(w > b))) return toast('Up has to be after bed');
+    s.bed_at = b.toISOString(); s.wake_at = w ? w.toISOString() : null; s.wake_assumed = false; queue('sleep_log', 'upsert', {...s}); el.remove(); render();
+  };
+  el.querySelector('#eDel').onclick = () => { S.sleep = S.sleep.filter(x => x.id !== s.id); queue('sleep_log', 'delete', s.id); el.remove(); render(); };
+}
+
+// ---------- insights ----------
+// Session score: each exercise's best set against its own average of the 3 sessions before, averaged over the session.
+function sessionScores() {
+  const dates = [...new Set(allSets().map(s => s.workout_date))].sort(), out = [];
+  const series = {}; for (const e of new Set(allSets().map(s => s.exercise))) series[e] = scorer(e).pts;
+  for (const d of dates) {
+    const ch = [];
+    for (const pts of Object.values(series)) {
+      const i = pts.findIndex(p => p.date === d); if (i < 1) continue;
+      const prev = pts.slice(Math.max(0, i - 3), i), base = prev.reduce((a, p) => a + p.v, 0) / prev.length;
+      if (base > 0) ch.push((pts[i].v - base) / base * 100);
+    }
+    const times = allSets().filter(s => s.workout_date === d && s.logged_at).map(s => Date.parse(s.logged_at));
+    out.push({date:d, score: ch.length ? ch.reduce((a, b) => a + b, 0) / ch.length : null, n:ch.length, start: times.length ? Math.min(...times) : null});
+  }
+  return out;
+}
+const foodBetween = (a, b) => S.foodLog.filter(r => { const t = Date.parse(r.eaten_at); return t >= a && t < b; });
+const nightBefore = d => S.sleep.find(s => s.wake_at && dayOfTs(s.wake_at) === d);
+const dayTotals = d => sumN(logOn(d));
+function factors() {
+  const H = 3600000;
+  return [
+    {key:'carbs4', label:'Carbs in the 4 h before training', unit:'g', need:'food logged before timed sessions',
+      x: s => s.start ? sumN(foodBetween(s.start - 4 * H, s.start)).carbs || 0 : null},
+    {key:'gap', label:'Hours since last meal', unit:'h', need:'food logged before timed sessions',
+      x: s => { if (!s.start) return null; const m = foodBetween(s.start - 12 * H, s.start).at(-1); return m ? (s.start - Date.parse(m.eaten_at)) / H : null; }},
+    {key:'tod', label:'Time of day you started', unit:'h', need:'sessions logged in the app (times are new)', fmt: v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`,
+      x: s => s.start ? new Date(s.start).getHours() + new Date(s.start).getMinutes() / 60 : null},
+    {key:'fat', label:'Fat eaten that day before training', unit:'g', need:'food logged on gym days',
+      x: s => { const r = s.start ? foodBetween(Date.parse(s.date + 'T00:00:00'), s.start) : logOn(s.date); return r.length ? sumN(r).fat || 0 : null; }},
+    {key:'prot1', label:'Protein the day before', unit:'g', need:'food logged the day before a session',
+      x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).protein || 0 : null; }},
+    {key:'kcal1', label:'Calories the day before', unit:'kcal', need:'food logged the day before a session',
+      x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).kcal || 0 : null; }},
+    {key:'sleep', label:'Sleep the night before', unit:'h', need:'sleep logged before gym days',
+      x: s => { const n = nightBefore(s.date); return n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / H : null; }},
+    {key:'caf3', label:'Caffeine in the 3 h before training', unit:'mg', need:'caffeine logged before timed sessions',
+      x: s => s.start ? sumN(foodBetween(s.start - 3 * H, s.start)).caffeine_mg || 0 : null},
+  ];
+}
+function stats(pts) {
+  const n = pts.length; if (n < 2) return null;
+  const mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (const p of pts) { sxy += (p.x - mx) * (p.y - my); sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; }
+  const r = sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
+  const med = [...pts].sort((a, b) => a.x - b.x)[Math.floor(n / 2)].x;
+  const hi = pts.filter(p => p.x >= med), lo = pts.filter(p => p.x < med), av = a => a.reduce((s, p) => s + p.y, 0) / a.length;
+  return {n, r, med, hi: hi.length ? av(hi) : null, lo: lo.length ? av(lo) : null, nh: hi.length, nl: lo.length};
+}
+function scatterSVG(pts, fmtX, yFmt = v => `${v >= 0 ? '+' : ''}${Math.round(v)}%`) {
+  const W = 340, H = 150, L = 40, R = 12, T = 10, B = 22;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  let [x0, x1] = [Math.min(...xs), Math.max(...xs)]; if (x1 - x0 < 1e-9) { x0 -= 1; x1 += 1; }
+  const [y0, y1] = axisRange(ys, 4);
+  const x = v => L + (W - L - R) * (v - x0) / (x1 - x0), y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  let g = '';
+  for (let k = 0; k < 3; k++) { const v = y0 + (y1 - y0) * (k + 0.5) / 3; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.06)"/><text class="ax" x="${L - 6}" y="${y(v)}" dy="3" text-anchor="end">${yFmt(v)}</text>`; }
+  if (y0 < 0 && y1 > 0) g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 3"/>`;
+  g += `<text class="ax" x="${L}" y="${H - 6}">${fmtX(x0)}</text><text class="ax" x="${W - R}" y="${H - 6}" text-anchor="end">${fmtX(x1)}</text>`;
+  for (const p of pts) g += `<circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="4" fill="#4F7CF7" fill-opacity=".85"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg>`;
+}
+function renderInsights() {
+  const sess = sessionScores(), scored = sess.filter(s => s.score != null);
+  const trend = scored.map(s => ({date:s.date, v:s.score}));
+  const cards = factors().map(f => {
+    const pts = scored.map(s => ({x:f.x(s), y:s.score, date:s.date})).filter(p => p.x != null && isFinite(p.x));
+    const st = stats(pts), fx = f.fmt || (v => `${num(v, v < 10 ? 1 : 0)}${f.unit === 'h' ? 'h' : ' ' + f.unit}`);
+    let body;
+    if (pts.length < 2) body = `<p class="note">Needs ${f.need}. ${pts.length ? '1 session so far.' : 'None yet.'}</p>`;
+    else body = scatterSVG(pts, fx) + `<p class="delta">At or above ${fx(st.med)}: ${st.hi != null ? pctTxt(st.hi) : '–'} (${st.nh}) · below: ${st.lo != null ? pctTxt(st.lo) : '–'} (${st.nl})</p><p class="note">r = ${st.r.toFixed(2)} from ${st.n} sessions${st.n < 8 ? ': early days, read lightly' : ''}.</p>`;
+    return `<div class="card chartcard icard"><p class="metric">${f.label}</p>${body}</div>`;
+  });
+  // Caffeine after 2 pm against that night's sleep
+  const cafPts = S.sleep.filter(s => s.wake_at).map(s => {
+    const d = dayOfTs(Date.parse(s.bed_at) - 6 * 3600000), rows = logOn(d); if (!rows.length) return null;
+    const after = rows.filter(r => new Date(r.eaten_at).getHours() >= 14);
+    return {x: sumN(after).caffeine_mg || 0, y: (Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000};
+  }).filter(Boolean);
+  const cs = stats(cafPts);
+  const cafCard = `<div class="card chartcard icard"><p class="metric">Caffeine after 2 pm vs that night’s sleep</p>${cafPts.length < 2 ? '<p class="note">Needs food and sleep logged on the same days.</p>'
+    : scatterSVG(cafPts, v => `${Math.round(v)} mg`, v => `${v.toFixed(1)}h`) + `<p class="delta">At or above ${Math.round(cs.med)} mg: ${cs.hi?.toFixed(1)}h (${cs.nh}) · below: ${cs.lo != null ? cs.lo.toFixed(1) + 'h' : '–'} (${cs.nl})</p><p class="note">r = ${cs.r.toFixed(2)} from ${cs.n} nights.</p>`}</div>`;
+  $('#app').innerHTML = `<div class="wrap">${head('Insights', 'How food, sleep, caffeine and timing line up with your sessions')}
+    <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
+      <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
+    <p class="group" style="margin-top:20px">What lines up with better sessions</p>${cards.join('')}
+    <p class="group" style="margin-top:20px">Sleep</p>${cafCard}
+    <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
+  </div>`;
+  bindSync();
+}
+
+// Links from Shortcuts or a widget: ?go=food, ?sleep=bed, ?sleep=up
+function handleLink() {
+  const p = new URLSearchParams(location.search); if (![...p.keys()].length) return;
+  if (TABS.some(t => t[0] === p.get('go'))) S.tab = p.get('go');
+  const sl = p.get('sleep'); history.replaceState(null, '', location.pathname);
+  if (sl === 'bed' || sl === 'up') { S.tab = 'sleep'; setTimeout(() => sleepTap(sl), 300); }
+  save();
+}
+
 // ---------- sign in ----------
 function showAuth(msg = '') {
   $('#app').innerHTML = `<div class="auth">
@@ -1096,6 +1514,7 @@ async function boot() {
     session = (await sb.auth.getSession()).data.session;
     sb.auth.onAuthStateChange((_e, s) => { session = s; });
   } catch (e) { console.warn('Supabase not loaded, running from saved data', e); }
+  handleLink();
   if (!session && !S.history.length) return showAuth();
   start();
 }
@@ -1105,7 +1524,7 @@ window.addEventListener('offline', renderStatus);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (S.timerEnd) { requestWake(); tick(); }
-  if ($('.list') && !$('.sheet')) render();
+  if ($('#app .wrap') && !$('.sheet') && !$('.modal')) render();
   sync();
 });
 
