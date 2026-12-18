@@ -183,6 +183,20 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .sheet.food .field{margin-bottom:12px}
 .sheet.food .inputs .field{margin-bottom:0}
 .sheet input[type=time],.sheet input[type=datetime-local]{width:100%;height:44px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);padding:0 10px;font-size:16px}
+.chip.pb{background:rgba(245,158,11,.18);color:#FCD34D}
+.pbtag{font-size:11px;font-weight:600;color:#FCD34D;background:rgba(245,158,11,.16);border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+.stall{margin-top:10px;padding:10px 12px;border-radius:var(--r-sm);background:rgba(244,114,182,.10);color:#F9C5DE;font-size:13px}
+.feel{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--muted)}
+.feel button{width:34px;height:30px;border-radius:6px;background:var(--card);border:1px solid var(--line);color:var(--text2);font-size:13px;font-variant-numeric:tabular-nums}
+.feel button.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.pmeals{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pmeals span{font-size:12px;border-radius:6px;padding:4px 8px;background:var(--raised);color:var(--text2);font-variant-numeric:tabular-nums}
+.pmeals span.hit{background:rgba(34,197,94,.14);color:#86EFAC}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.kv:last-child{border-bottom:0}
+.kv span:first-child{color:var(--text2)}.kv b{font-weight:600;font-variant-numeric:tabular-nums}
+.tickrow{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+.tickrow input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.tickrow .grow{flex:1;min-width:0}.tickrow .meta{font-size:12px;color:var(--muted)}
 /* ---------- islands home ---------- */
 .sky{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 70% at 50% 0%,#2A2760 0%,#16173A 45%,#0C0D1F 100%);overflow:hidden}
 .sky i{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6;animation:tw 3s ease-in-out infinite}
@@ -405,7 +419,27 @@ function statusHTML() {
 }
 function renderStatus() { const el = $('#sync'); if (el) el.innerHTML = statusHTML(); }
 
-const chipHTML = s => `<button class="chip" data-del="${esc(s.client_id)}" aria-label="Remove this set">${esc(loadDisplay(s))} × ${fmtReps(s.reps)}</button>`;
+// Personal bests: a set that beats every earlier set of that exercise (not counting the first session).
+function pbIds() {
+  const out = new Set(), by = {};
+  for (const s of allSets()) (by[s.exercise] ??= []).push(s);
+  for (const [name, sets] of Object.entries(by)) {
+    const numeric = sets.every(x => scoringLoad(x) != null);
+    const sc = x => numeric ? scoringLoad(x) * (1 + x.reps / 30) : x.reps;
+    sets.sort((a, b) => a.workout_date.localeCompare(b.workout_date) || (a.logged_at || '').localeCompare(b.logged_at || '') || a.set_number - b.set_number);
+    const first = sets[0]?.workout_date; let best = -Infinity;
+    for (const x of sets) { const v = sc(x); if (x.workout_date !== first && v > best + 1e-9) out.add(x.client_id); best = Math.max(best, v); }
+  }
+  return out;
+}
+let PB = new Set();
+// Stalled: the last 3 sessions all failed to beat the best from before them.
+function plateau(name) {
+  const pts = scorer(name).pts; if (pts.length < 4) return null;
+  const before = Math.max(...pts.slice(0, -3).map(p => p.v)), recent = Math.max(...pts.slice(-3).map(p => p.v));
+  return recent <= before + 1e-9 ? {since: pts.at(-3).date, n: 3} : null;
+}
+const chipHTML = s => `<button class="chip${PB.has(s.client_id) ? ' pb' : ''}" data-del="${esc(s.client_id)}" aria-label="Remove this set">${esc(loadDisplay(s))} × ${fmtReps(s.reps)}${PB.has(s.client_id) ? ' · PB' : ''}</button>`;
 
 function bigCard(i) {
   const n = i.today.length + 1;
@@ -464,6 +498,7 @@ function renderGym() {
       <div class="sub">${fmtDay(t)} · ${done} of ${active} done${timingTxt(t)}</div>
       <div class="headrow"><div class="seg">${['A','B'].map(l => `<button data-label="${l}" class="${l === label ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${dayChanged() ? '<button class="link" id="resetOrder">Reset order</button>' : ''}</div>
+      ${items.some(i => i.today.length) ? `<div class="feel">Feeling<span style="flex:1"></span>${[1,2,3,4,5].map(n => `<button data-feel="${n}" class="${S.feel[t] === n ? 'on' : ''}" aria-label="Feeling ${n} of 5">${n}</button>`).join('')}</div>` : ''}
     </div><div class="headright"><button class="status" id="sync">${statusHTML()}</button><button class="secondary small" id="musclesBtn">Muscles</button></div></header><div class="list">`;
   if (!items.length) h += `<div class="empty">No exercises saved for session ${esc(label)} yet.</div>`;
   for (const i of items) h += i === next ? bigCard(i) : smallCard(i);
@@ -482,6 +517,10 @@ function bind() {
   $('#sync').onclick = () => { if (!session) return showAuth(); refreshAll(); };
   $('#musclesBtn').onclick = () => openMuscles();
   $('#addBtn').onclick = () => openPicker('add');
+  document.querySelectorAll('[data-feel]').forEach(b => b.onclick = () => {
+    const t = todayISO(), n = Number(b.dataset.feel);
+    S.feel[t] = S.feel[t] === n ? null : n; if (!S.feelQ.includes(t)) S.feelQ.push(t); save(); render(); sync();
+  });
   const ro = $('#resetOrder');
   if (ro) ro.onclick = () => changeDay(d => {
     const fresh = {order:[...(S.templates[d.label] || [])], skipped:[], swapped:{}};
@@ -633,7 +672,7 @@ function logSet(i) {
   if (S.focus?.name === i.name && i.today.length + 1 >= i.planned) S.focus = null;
   ui.forName = null;
   startTimer(); save(); render();
-  toast(`Logged ${loadDisplay(rec)} × ${fmtReps(rec.reps)}`, () => { removeSet(rec.client_id); stopTimer(); });
+  toast(`${PB.has(rec.client_id) ? 'New best! ' : 'Logged '}${loadDisplay(rec)} × ${fmtReps(rec.reps)}`, () => { removeSet(rec.client_id); stopTimer(); });
   sync();
   requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
 }
@@ -716,24 +755,33 @@ async function sync() {
       save();
     }
     await syncQueue();
+    for (const d of [...S.feelQ]) {
+      const lbl = allSets().find(x => x.workout_date === d)?.session_label;
+      if (!lbl) { S.feelQ = S.feelQ.filter(x => x !== d); continue; }
+      const {error} = await sb.from('workouts').upsert({workout_date:d, session_label:lbl, feel:S.feel[d] ?? null}, {onConflict:'workout_date'});
+      if (error) throw error;
+      S.feelQ = S.feelQ.filter(x => x !== d); save();
+    }
   } catch (e) { console.warn('sync failed', e); }
   syncing = false; save(); renderStatus();
 }
 
 async function fetchAll() {
   if (!sb || !session || !navigator.onLine) return;
-  const [ex, tp, log] = await Promise.all([
+  const [ex, tp, log, wo] = await Promise.all([
     sb.from('exercises').select('id,name,default_unit,primary_muscle,secondary_muscles,notes,load_step').order('id'),
     sb.from('session_templates').select('session_label,position,exercises(name)').order('position'),
-    sb.from('set_log').select('*').order('workout_date').order('set_number')
+    sb.from('set_log').select('*').order('workout_date').order('set_number'),
+    sb.from('workouts').select('workout_date,feel')
   ]);
-  const err = ex.error || tp.error || log.error;
+  const err = ex.error || tp.error || log.error || wo.error;
   if (err) throw err;
   const local = S.exercises.filter(e => e.id == null && !ex.data.some(x => x.name === e.name));
   const dirty = Object.fromEntries(S.exercises.filter(e => e.dirty).map(e => [e.name, e]));
   S.exercises = [...ex.data.map(e => dirty[e.name] ? {...e, notes:dirty[e.name].notes, load_step:dirty[e.name].load_step, dirty:true} : e), ...local];
   S.templates = {};
   for (const r of tp.data) (S.templates[r.session_label] ??= []).push(r.exercises.name);
+  if (!S.feelQ.length) S.feel = Object.fromEntries(wo.data.filter(w => w.feel).map(w => [w.workout_date, w.feel]));
   S.history = log.data.map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)}));
   save();
   await fetchMore();
@@ -937,6 +985,7 @@ function openDetail(name, list, dir = 0) {
       <p class="metric" style="margin-top:12px">${numeric ? 'Strength score, best set' : 'Reps, best set'}</p>
       <div class="bigval">${fmtV(pts.at(-1).v)}</div>
       <div class="delta">${delta}</div>
+      ${plateau(name) ? `<div class="stall">No new best in the last 3 sessions (since ${fmtDate(plateau(name).since)}). Worth changing something: chase an extra rep, swap the exercise for a few weeks, or take a lighter week.</div>` : ''}
       ${chartSVG(pts, numeric)}
       <p class="note">${numeric
         ? 'Score = load × (1 + reps ÷ 30). It goes up when you add weight or reps. For two pegs, 20/7.5 counts as 27.5 kg. Compare this exercise only with itself.'
@@ -1164,7 +1213,8 @@ const dayOfTs = ts => new Date(ts).toLocaleDateString('en-CA');
 const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
 const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
 const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
-for (const k of ['foods','foodLog','sleep','weights','q']) S[k] ??= [];
+for (const k of ['foods','foodLog','sleep','weights','q','feelQ']) S[k] ??= [];
+S.feel ??= {};
 S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
 function queue(t, op, payload) { S.q.push(op === 'delete' ? {t, op, id:payload} : {t, op, row:payload}); save(); sync(); }
@@ -1197,7 +1247,7 @@ function bindTabs() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; save(); document.querySelectorAll('.sheet,.modal').forEach(x => x.remove()); render(); scrollTo(0, 0); });
 }
 function render() {
-  autoWake();
+  autoWake(); PB = pbIds();
   if (S.tab === 'home') renderHome(); else if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else renderGym();
   $('#app').insertAdjacentHTML('beforeend', tabBar());
   bindTabs();
@@ -1223,17 +1273,82 @@ function renderFood() {
       <div class="macs">${bar('protein','Protein','g',0)}${bar('carbs','Carbs','g',0)}${bar('fat','Fat','g',0)}</div>
       <div class="macs small">${bar('fibre','Fibre','g',0)}${bar('sugar','Sugar','g',0)}${bar('satfat','Sat fat','g',0)}${bar('salt','Salt','g',1)}</div>
       <div class="caf"><span>Caffeine</span><b>${num(tot.caffeine_mg)} mg</b>${lastCaffeine(day)}</div>
+      ${isToday ? cafLine() : ''}
       ${rows.some(r => r.nutrients?.fat == null) ? `<p class="note">${rows.filter(r => r.nutrients?.fat == null).length} item${rows.filter(r => r.nutrients?.fat == null).length > 1 ? 's have' : ' has'} no fat or micro values (from Nutracheck), so those totals are a minimum.</p>` : ''}
       ${micros.length ? `<details class="notes"><summary>Vitamins and minerals</summary><div class="microlist">${micros.map(n => `<div><span>${n[1]}</span><b>${num(tot[n[0]], n[3])} ${n[2]}</b></div>`).join('')}</div><p class="note">Only from foods whose labels list them, so treat as a floor.</p></details>` : ''}
     </div>
     <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${amtTxt(r.grams, unitOf(r.food_id))} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
-    <div class="actions two"><button class="secondary" id="scanBtn">Scan barcode</button><button class="primary" id="addFood">+ Add food</button></div></div></div>`;
+    <div class="actions two"><button class="secondary" id="scanBtn">Scan barcode</button><button class="primary" id="addFood">+ Add food</button></div>
+    <button class="secondary wide" id="copyDay">Copy from another day, or save a meal</button></div>
+    ${proteinCard(rows)}</div>`;
   $('#app').innerHTML = h; bindSync();
   $('#dPrev').onclick = () => { S.foodDay = isoOffset(day, -1); render(); };
   $('#dNext').onclick = () => { const n = isoOffset(day, 1); S.foodDay = n >= todayISO() ? null : n; render(); };
   $('#addFood').onclick = () => openFoodPicker();
   $('#scanBtn').onclick = () => openScanner();
+  $('#copyDay').onclick = () => openCopyDay();
   document.querySelectorAll('[data-entry]').forEach(b => b.onclick = () => openEntry(S.foodLog.find(r => r.id === b.dataset.entry)));
+}
+// Caffeine left in the body: each drink halves every 5 hours.
+const CAF_HALF = 5, CAF_CLEAR = 50;
+function cafAt(t) {
+  return S.foodLog.reduce((sum, r) => { const mg = Number(r.nutrients?.caffeine_mg), dt = (t - Date.parse(r.eaten_at)) / 3600000;
+    return mg > 0 && dt >= 0 && dt < 48 ? sum + mg * 0.5 ** (dt / CAF_HALF) : sum; }, 0);
+}
+// Usual bedtime: median of the last 14 bedtimes (after midnight counts as late), default 23:00.
+function usualBed() {
+  const mins = S.sleep.slice(-14).map(s => { const d = new Date(s.bed_at); let m = d.getHours() * 60 + d.getMinutes(); if (m < 12 * 60) m += 1440; return m; }).sort((a, b) => a - b);
+  return mins.length ? mins[Math.floor(mins.length / 2)] : 23 * 60;
+}
+function cafLine() {
+  const now = Date.now(), cur = cafAt(now); if (cur < 5) return '';
+  const bm = usualBed(), bed = new Date(); bed.setHours(0, 0, 0, 0); bed.setMinutes(bm); if (bed.getTime() < now - 2 * 3600000) bed.setDate(bed.getDate() + 1);
+  const atBed = cafAt(bed.getTime());
+  let clear = now; while (cafAt(clear) >= CAF_CLEAR && clear - now < 36 * 3600000) clear += 5 * 60000;
+  return `<p class="note">About <b style="color:var(--text)">${Math.round(cur)} mg</b> still in you · ~${Math.round(atBed)} mg at your usual bedtime (${hhmm(bed)})${cur >= CAF_CLEAR ? ` · under ${CAF_CLEAR} mg by ${hhmm(clear)}` : ''}.</p>`;
+}
+// Protein per meal: entries within 60 min of each other count as one meal. Reference is 0.4 g per kg bodyweight.
+function proteinMeals(rows) {
+  const meals = [];
+  for (const r of rows) { const t = Date.parse(r.eaten_at), last = meals.at(-1);
+    if (last && t - last.end <= 60 * 60000) { last.p += Number(r.nutrients?.protein || 0); last.end = t; }
+    else meals.push({start:t, end:t, p:Number(r.nutrients?.protein || 0)}); }
+  return meals;
+}
+function proteinCard(rows) {
+  if (!rows.length) return '';
+  const kg = S.weights.at(-1)?.kg, ref = Math.round(0.4 * (kg || 80)), meals = proteinMeals(rows), hit = meals.filter(m => m.p >= ref).length;
+  const day = sumN(rows).protein || 0, lo = Math.round(1.6 * (kg || 80)), hi = Math.round(2.2 * (kg || 80));
+  return `<div class="card chartcard" style="margin-top:12px"><p class="metric">Protein by meal</p>
+    <div class="pmeals">${meals.map(m => `<span class="${m.p >= ref ? 'hit' : ''}">${hhmm(m.start)} · ${num(m.p)} g</span>`).join('')}</div>
+    <p class="note">${hit} of ${meals.length} meal${meals.length > 1 ? 's' : ''} reached ~${ref} g (0.4 g per kg${kg ? '' : ', assuming 80 kg'}). Day: ${num(day)} g; research for muscle growth points to ${lo}–${hi} g, spread over 4+ meals.</p></div>`;
+}
+function openCopyDay(from) {
+  from ??= isoOffset(S.foodDay || todayISO(), -1);
+  const to = S.foodDay || todayISO(), rows = logOn(from);
+  const el = sheet(`<header style="align-items:center"><div><h1>Copy food</h1><div class="sub"><span class="daynav"><button id="cPrev" aria-label="Earlier day">‹</button>${fmtDay(from)}<button id="cNext" ${from >= isoOffset(to, -1) ? 'disabled' : ''} aria-label="Later day">›</button></span></div></div><button class="secondary" id="close">Close</button></header>
+    ${rows.length ? `<div>${rows.map(r => `<label class="tickrow"><input type="checkbox" data-cp="${r.id}" checked><div class="grow"><div>${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${amtTxt(r.grams, unitOf(r.food_id))} · ${num(r.nutrients?.kcal)} kcal</div></div></label>`).join('')}</div>
+    <button class="primary" id="cAdd" style="margin-top:14px">Add ticked to ${to === todayISO() ? 'today' : fmtDate(to)}</button>
+    <p class="group" style="margin-top:20px">Or save the ticked items as one meal</p>
+    <div class="inputs" style="margin-top:0"><div class="field"><label for="cName">Meal name</label><input id="cName" autocomplete="off" placeholder="e.g. Chicken, potato & panko"></div><div class="field"><label>&nbsp;</label><button class="secondary wide" id="cSave" style="margin:0;height:52px">Save meal</button></div></div>
+    <p class="note">A saved meal logs in one tap as 1 serving, with everything’s nutrients added up.</p>` : `<div class="empty">Nothing logged that day.</div>`}`);
+  el.querySelector('#cPrev').onclick = () => openCopyDay(isoOffset(from, -1));
+  el.querySelector('#cNext').onclick = () => openCopyDay(isoOffset(from, 1));
+  const ticked = () => rows.filter(r => el.querySelector(`[data-cp="${r.id}"]`)?.checked);
+  el.querySelector('#cAdd')?.addEventListener('click', () => {
+    const pick = ticked(); if (!pick.length) return;
+    const added = pick.map(r => { const t = new Date(r.eaten_at), w = new Date(to + 'T12:00:00'); w.setHours(t.getHours(), t.getMinutes(), 0, 0);
+      return {id:uuid(), eaten_at:w.toISOString(), food_id:r.food_id, food_name:r.food_name, grams:r.grams, nutrients:{...r.nutrients}}; });
+    for (const row of added) { S.foodLog.push(row); queue('food_log', 'upsert', row); }
+    el.remove(); render();
+    toast(`Copied ${added.length} item${added.length > 1 ? 's' : ''}`, () => { for (const row of added) { S.foodLog = S.foodLog.filter(x => x.id !== row.id); queue('food_log', 'delete', row.id); } render(); });
+  });
+  el.querySelector('#cSave')?.addEventListener('click', () => {
+    const pick = ticked(), name = el.querySelector('#cName').value.trim(); if (!name) return el.querySelector('#cName').focus(); if (!pick.length) return;
+    const tot = sumN(pick), per100 = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, Math.round(v * 10000) / 100]));
+    const row = {id:uuid(), name, brand:null, barcode:null, source:'custom', per100, unit:'serving', usual_grams:1};
+    S.foods.push(row); queue('foods', 'upsert', row); el.remove(); toast(`Saved meal: ${name}`); openAmount(row);
+  });
 }
 function lastCaffeine(day) {
   const c = logOn(day).filter(r => Number(r.nutrients?.caffeine_mg) > 0).at(-1);
@@ -1318,7 +1433,8 @@ function openEntry(r) {
   const food = S.foods.find(f => f.id === r.food_id) || {id:r.food_id, name:r.food_name, unit:'g', per100:Object.fromEntries(Object.entries(r.nutrients || {}).map(([k, v]) => [k, v * 100 / r.grams]))};
   openAmount(food, r);
   const el = $('.sheet.food');
-  el.querySelector('.wrap').insertAdjacentHTML('beforeend', `<button class="secondary wide" id="aDel">Remove from log</button>`);
+  el.querySelector('.wrap').insertAdjacentHTML('beforeend', `<button class="secondary wide" id="aAgain">Log again now</button><button class="secondary wide" id="aDel">Remove from log</button>`);
+  el.querySelector('#aAgain').onclick = () => { const row = {id:uuid(), eaten_at:new Date().toISOString(), food_id:r.food_id, food_name:r.food_name, grams:r.grams, nutrients:{...r.nutrients}}; S.foodLog.push(row); queue('food_log', 'upsert', row); el.remove(); S.foodDay = null; render(); toast(`Added ${r.food_name} again`, () => { S.foodLog = S.foodLog.filter(x => x.id !== row.id); queue('food_log', 'delete', row.id); render(); }); };
   el.querySelector('#aDel').onclick = () => { S.foodLog = S.foodLog.filter(x => x.id !== r.id); queue('food_log', 'delete', r.id); el.remove(); render(); toast('Removed', () => { S.foodLog.push(r); queue('food_log', 'upsert', r); render(); }); };
 }
 
@@ -1424,6 +1540,36 @@ function sleepTap(kind) {
   }
   render();
 }
+// Sleep regularity: spread (standard deviation) of bed and wake clock times over the last 14 nights.
+function spreadMins(list) {
+  if (list.length < 3) return null; const m = list.reduce((a, b) => a + b, 0) / list.length;
+  return Math.sqrt(list.reduce((a, b) => a + (b - m) ** 2, 0) / (list.length - 1));
+}
+function regularity() {
+  const ns = S.sleep.filter(s => s.wake_at && Date.now() - Date.parse(s.wake_at) < 15 * 86400000);
+  const clock = (ts, wrap) => { const d = new Date(ts); let m = d.getHours() * 60 + d.getMinutes(); if (wrap && m < 12 * 60) m += 1440; return m; };
+  return {bed: spreadMins(ns.map(s => clock(s.bed_at, true))), wake: spreadMins(ns.filter(s => !s.wake_assumed).map(s => clock(s.wake_at))), n: ns.length};
+}
+// Smoothed weight trend (exponential moving average, 10% per day) so daily water swings don't drive decisions.
+function weightTrend() {
+  const ws = [...S.weights].sort((a, b) => a.measured_on.localeCompare(b.measured_on)); if (!ws.length) return [];
+  let t = ws[0].kg, prev = ws[0].measured_on; const out = [];
+  for (const w of ws) { const gap = Math.max(1, Math.round((Date.parse(w.measured_on) - Date.parse(prev)) / 86400000)); t += (1 - 0.9 ** gap) * (w.kg - t); prev = w.measured_on; out.push({date:w.measured_on, v:t, kg:w.kg}); }
+  return out;
+}
+const trendOn = (tr, d) => { const k = tr.filter(p => p.date <= d).at(-1); return k ? k.v : null; };
+// Maintenance estimate (MacroFactor's idea): average intake minus the energy in the trend's change, 7,700 kcal per kg.
+function maintenance() {
+  const tr = weightTrend(), today = todayISO(), from = isoOffset(today, -27);
+  const days = Array.from({length:28}, (_, k) => isoOffset(from, k)).filter(d => logOn(d).length && d < today);
+  const inWin = tr.filter(p => p.date >= from);
+  const ok = days.length >= 10 && inWin.length >= 4 && tr[0] && tr[0].date <= isoOffset(from, 7);
+  if (!ok) return {ok:false, days:days.length, weighs:inWin.length};
+  const intake = days.reduce((a, d) => a + (dayTotals(d).kcal || 0), 0) / days.length;
+  const a = trendOn(tr, from) ?? inWin[0].v, b = tr.at(-1).v, span = Math.max(7, (Date.parse(tr.at(-1).date) - Date.parse(from)) / 86400000);
+  const perDay = (b - a) / span;
+  return {ok:true, intake, rateWk: perDay * 7, maint: intake - perDay * 7700, days:days.length};
+}
 function renderSleep() {
   const open = openSleep(), nights = [...S.sleep].filter(s => s.wake_at).sort((a, b) => b.bed_at.localeCompare(a.bed_at)).slice(0, 14);
   const dur = s => Date.parse(s.wake_at) - Date.parse(s.bed_at);
@@ -1432,6 +1578,7 @@ function renderSleep() {
   const maxD = Math.max(9 * 3600000, ...nights.map(dur));
   const lastW = S.weights.at(-1);
   let h = `<div class="wrap">${head('Sleep', wk.length ? `Average ${hrs(avg)} over ${wk.length} night${wk.length > 1 ? 's' : ''}` : 'Tap when you go to bed and when you get up')}
+    ${(() => { const r = regularity(); return r.bed != null ? `<div class="card chartcard" style="margin-bottom:12px"><p class="metric">Consistency, last 2 weeks</p><div class="kv"><span>Bedtime varies by</span><b>±${Math.round(r.bed)} min</b></div>${r.wake != null ? `<div class="kv"><span>Wake time varies by</span><b>±${Math.round(r.wake)} min</b></div>` : ''}<p class="note">Large studies find regular bed and wake times matter as much as hours slept, maybe more. Under ±30 min is steady.</p></div>` : ''; })()}
     <div class="card chartcard">
       ${open ? `<p class="metric">In bed since ${hhmm(open.bed_at)}</p><div class="bigval">${hrs(Date.now() - Date.parse(open.bed_at))}</div><button class="primary" id="sUp" style="margin-top:12px">I’m up</button>`
         : `<p class="metric">Not in bed</p><button class="primary" id="sBed" style="margin-top:8px">Going to bed</button>`}
@@ -1442,7 +1589,7 @@ function renderSleep() {
     <p class="group" style="margin-top:20px">Bodyweight</p>
     <div class="card chartcard"><div class="inputs" style="margin:0"><div class="field"><label for="wkg">Today (kg)</label><input id="wkg" inputmode="decimal" value="${S.weights.find(w => w.measured_on === todayISO())?.kg ?? ''}" placeholder="${lastW ? num(lastW.kg, 1) : ''}"></div>
       <div class="field"><label>&nbsp;</label><button class="secondary wide" id="wSave" style="margin:0;height:52px">Save</button></div></div>
-      ${S.weights.length > 1 ? chartSVG(S.weights.slice(-30).map(w => ({date:w.measured_on, v:w.kg})), true, num(lastW.kg, 1) + ' kg') : lastW ? `<p class="note">Last: ${num(lastW.kg, 1)} kg on ${fmtDate(lastW.measured_on)}</p>` : '<p class="note">Weekly is plenty. Same time of day, ideally.</p>'}
+      ${S.weights.length > 1 ? chartSVG(weightTrend().slice(-30), true, num(weightTrend().at(-1).v, 1) + ' kg trend') + `<p class="note">The line is your smoothed trend; today’s scale reading was ${num(lastW.kg, 1)} kg. Weigh in 3+ times a week, same time of day, for a good trend.</p>` : lastW ? `<p class="note">Last: ${num(lastW.kg, 1)} kg on ${fmtDate(lastW.measured_on)}</p>` : '<p class="note">Weigh in 3+ times a week, same time of day, for a good trend.</p>'}
     </div>
     <details class="notes"><summary>Links for iPhone Shortcuts</summary><p class="note">If you set up Sleep Focus or Shortcuts later, these open the app and log straight away:<br>${esc(location.origin + location.pathname)}?sleep=bed<br>${esc(location.origin + location.pathname)}?sleep=up</p></details>
   </div>`;
@@ -1560,14 +1707,60 @@ function renderInsights() {
   const cs = stats(cafPts);
   const cafCard = `<div class="card chartcard icard"><p class="metric">Caffeine after 2 pm vs that night’s sleep</p>${cafPts.length < 2 ? '<p class="note">Needs food and sleep logged on the same days.</p>'
     : scatterSVG(cafPts, v => `${Math.round(v)} mg`, v => `${v.toFixed(1)}h`) + `<p class="delta">At or above ${Math.round(cs.med)} mg: ${cs.hi?.toFixed(1)}h (${cs.nh}) · below: ${cs.lo != null ? cs.lo.toFixed(1) + 'h' : '–'} (${cs.nl})</p><p class="note">r = ${cs.r.toFixed(2)} from ${cs.n} nights.</p>`}</div>`;
+  // Body: trend, rate, maintenance
+  const tr = weightTrend(), mt = maintenance();
+  const bodyCard = `<div class="card chartcard icard">${tr.length ? `<div class="kv"><span>Trend weight</span><b>${num(tr.at(-1).v, 1)} kg</b></div>` : ''}
+    ${mt.ok ? `<div class="kv"><span>Change</span><b>${mt.rateWk >= 0 ? '+' : ''}${num(mt.rateWk, 2)} kg / week</b></div><div class="kv"><span>Average eaten (${mt.days} logged days)</span><b>${num(mt.intake)} kcal</b></div><div class="kv"><span>Estimated maintenance</span><b>${num(Math.round(mt.maint / 10) * 10)} kcal</b></div>
+      <p class="note">${mt.intake > mt.maint ? `About ${num(Math.round((mt.intake - mt.maint) / 10) * 10)} kcal a day over maintenance: a surplus, good for building muscle.` : `About ${num(Math.round((mt.maint - mt.intake) / 10) * 10)} kcal a day under maintenance: a deficit, which makes building muscle harder.`} Days you don’t fully log make maintenance read low.</p>`
+      : `<p class="note">Maintenance calories need 2 weeks of history: 10+ days of food logged (${mt.days} so far) and weigh-ins a few times a week (${mt.weighs} in the last 4 weeks).</p>`}</div>`;
+  // Gym visits per week, last 12 weeks (Monday starts)
+  const monday = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x.toLocaleDateString('en-CA'); };
+  const wk0 = monday(todayISO()), weeks = Array.from({length:12}, (_, k) => isoOffset(wk0, -7 * (11 - k)));
+  const dates = new Set(allSets().map(s => s.workout_date)), visits = weeks.map(w => [...dates].filter(d => monday(d) === w).length);
+  const maxV = Math.max(4, ...visits), firstWk = weeks.findIndex((w, k) => visits.slice(0, k + 1).some(Boolean));
+  const vis = weeks.map((w, k) => `<g><rect x="${8 + k * 27}" y="${100 - visits[k] / maxV * 80}" width="19" height="${visits[k] / maxV * 80}" rx="3" fill="${k === 11 ? '#4F7CF7' : '#3B4A7A'}"/>${visits[k] ? `<text class="val" x="${17.5 + k * 27}" y="${94 - visits[k] / maxV * 80}" text-anchor="middle">${visits[k]}</text>` : ''}${k % 3 === 2 || k === 0 ? `<text class="ax" x="${17.5 + k * 27}" y="116" text-anchor="middle">${fmtDate(w)}</text>` : ''}</g>`).join('');
+  const shown = visits.slice(Math.max(0, firstWk)), avgV = shown.length ? shown.reduce((a, b) => a + b, 0) / shown.length : 0;
+  const visitsCard = `<div class="card chartcard icard"><p class="metric">Gym visits per week</p><div class="bigval">${visits[11]} this week</div><div class="delta">${firstWk >= 0 ? `Average ${num(avgV, 1)} a week since you started logging` : 'No sessions yet'}</div><svg viewBox="0 0 330 120" width="100%">${vis}</svg></div>`;
+  // Personal bests in the last 30 days, and stalled exercises
+  const since = isoOffset(todayISO(), -29), pbs = allSets().filter(s => PB.has(s.client_id) && s.workout_date >= since).sort((a, b) => b.workout_date.localeCompare(a.workout_date));
+  const pbByEx = []; for (const s of pbs) if (!pbByEx.some(x => x.exercise === s.exercise)) pbByEx.push(s);
+  const pbCard = `<div class="card chartcard icard"><p class="metric">Personal bests, last 30 days</p>${pbByEx.length ? pbByEx.map(s => `<button class="legrow" data-open="${esc(s.exercise)}"><span class="ln">${esc(s.exercise)}</span><span class="lv">${esc(loadDisplay(s))} × ${fmtReps(s.reps)} · ${fmtDate(s.workout_date)}</span></button>`).join('') : '<p class="note">None yet. A best is any set that beats every earlier set of that exercise.</p>'}</div>`;
+  const stalled = S.exercises.map(e => e.name).filter(n => plateau(n));
+  const stallCard = `<div class="card chartcard icard"><p class="metric">Stalled exercises</p>${stalled.length ? stalled.map(n => `<button class="legrow" data-open="${esc(n)}"><span class="ln">${esc(n)}</span><span class="lv">no best in 3 sessions</span></button>`).join('') + '<p class="note">Options: chase an extra rep, swap it for a few weeks, or take a lighter week.</p>' : '<p class="note">Nothing stalled. An exercise shows here when its last 3 sessions don’t beat the best from before them.</p>'}</div>`;
+  // Session feel (1–5) against sleep and pre-gym carbs
+  const felt = sess.filter(x => S.feel[x.date]).map(x => ({...x, feel:S.feel[x.date]}));
+  const split = (pick, label, fmt) => { const pts = felt.map(x => ({x:pick(x), y:x.feel})).filter(p => p.x != null && isFinite(p.x)); const st = stats(pts); return st && st.hi != null && st.lo != null ? `<div class="kv"><span>${label} at or above ${fmt(st.med)} / below</span><b>${num(st.hi, 1)} / ${num(st.lo, 1)}</b></div>` : ''; };
+  const fx = Object.fromEntries(factors().map(f => [f.key, f.x]));
+  const feelCard = `<div class="card chartcard icard"><p class="metric">How sessions felt (1–5)</p>${felt.length ? `<div class="bigval">${num(felt.reduce((a, x) => a + x.feel, 0) / felt.length, 1)} average</div><div class="delta">${felt.length} rated session${felt.length > 1 ? 's' : ''}</div>
+    ${split(fx.sleep, 'Sleep', v => num(v, 1) + 'h')}${split(fx.carbs4, 'Carbs before', v => num(v) + ' g')}${split(fx.caf3, 'Caffeine before', v => num(v) + ' mg')}${split(fx.tod, 'Start time', v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`)}` : '<p class="note">Tap 1 to 5 next to “Feeling” on the Gym tab during a session. It then gets compared with sleep, carbs, caffeine and time of day here.</p>'}</div>`;
+  // Caffeine still in you at bedtime vs that night's sleep
+  const bedPts = S.sleep.filter(s => s.wake_at && logOn(dayOfTs(Date.parse(s.bed_at) - 6 * 3600000)).length).map(s => ({x:cafAt(Date.parse(s.bed_at)), y:(Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000}));
+  const bs = stats(bedPts);
+  const bedCafCard = `<div class="card chartcard icard"><p class="metric">Caffeine left at bedtime vs sleep</p>${bedPts.length < 2 ? '<p class="note">Needs food and sleep logged on the same days.</p>' : scatterSVG(bedPts, v => `${Math.round(v)} mg`, v => `${v.toFixed(1)}h`) + `<p class="delta">At or above ${Math.round(bs.med)} mg: ${bs.hi?.toFixed(1)}h (${bs.nh}) · below: ${bs.lo != null ? bs.lo.toFixed(1) + 'h' : '–'} (${bs.nl})</p><p class="note">Estimated with a 5-hour half-life, the usual average. r = ${bs.r.toFixed(2)} from ${bs.n} nights.</p>`}</div>`;
   $('#app').innerHTML = `<div class="wrap">${head('Insights', 'How food, sleep, caffeine and timing line up with your sessions')}
     <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
       <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
-    <p class="group" style="margin-top:20px">What lines up with better sessions</p><p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
-    <p class="group" style="margin-top:20px">Sleep</p>${cafCard}
+    ${visitsCard}${pbCard}${stallCard}
+    <p class="group" style="margin-top:20px">Body</p>${bodyCard}
+    <p class="group" style="margin-top:20px">What lines up with better sessions</p>${feelCard}<p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
+    <p class="group" style="margin-top:20px">Sleep</p>${bedCafCard}${cafCard}
     <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
+    <button class="secondary wide" id="export" style="margin-top:20px">Export all my data</button>
   </div>`;
   bindSync();
+  document.querySelectorAll('#app [data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open, [b.dataset.open]));
+  $('#export').onclick = exportData;
+}
+
+// Everything in one JSON file, plus the sets as CSV, for keeping or handing to another tool.
+async function exportData() {
+  const stamp = todayISO();
+  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, sleep:S.sleep, body_weight:S.weights};
+  const cols = ['workout_date','session_label','exercise','set_number','load_text','load_unit','reps','logged_at'];
+  const csv = [cols.join(','), ...allSets().map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+  const files = [new File([JSON.stringify(data, null, 1)], `my-data-${stamp}.json`, {type:'application/json'}), new File([csv], `sets-${stamp}.csv`, {type:'text/csv'})];
+  try { if (navigator.canShare?.({files})) { await navigator.share({files, title:'My data'}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
 }
 
 // ---------- islands home ----------
