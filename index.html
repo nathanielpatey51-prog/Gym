@@ -261,6 +261,7 @@ let S = Object.assign(
   {exercises:[], templates:{A:[],B:[]}, history:[], pending:[], deletes:[], labelChoice:null, focus:null, day:null, timerEnd:null, timerStart:null},
   JSON.parse(localStorage.getItem(STORE) || '{}')
 );
+S.setTargets ??= {};
 delete S.extras; delete S.skips;
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { console.warn(e); } };
 
@@ -318,11 +319,16 @@ function fmtSets(sets) {
     : sets.map(s => `${loadDisplay(s)} × ${fmtReps(s.reps)}`).join(' · ');
 }
 
-// Progress score for one exercise: load-based where every set has a number, else reps.
+// Derive combined weight at read time so old records and sync payloads stay intact.
+function scoringLoad(set) {
+  const pair = String(set.load_text).match(/^\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?\s*$/i);
+  if (pair) return Number(pair[1].replace(',', '.')) + Number(pair[2].replace(',', '.'));
+  return set.load_value;
+}
 function scorer(name) {
   const sess = sessionsFor(name);
-  const numeric = sess.length > 0 && sess.every(x => x.sets.every(s => s.load_value != null));
-  const score = s => numeric ? s.load_value * (1 + s.reps / 30) : s.reps;
+  const numeric = sess.length > 0 && sess.every(x => x.sets.every(s => scoringLoad(s) != null));
+  const score = s => numeric ? scoringLoad(s) * (1 + s.reps / 30) : s.reps;
   const pts = sess.map(x => {
     const best = x.sets.reduce((a, b) => score(b) > score(a) ? b : a);
     return {date:x.date, v:score(best), best};
@@ -358,6 +364,17 @@ function changeDay(fn, msg) {
   requestAnimationFrame(() => $('#nextCard')?.scrollIntoView({behavior:'smooth', block:'center'}));
 }
 
+// Seed from recent history until the target is saved by editing or logging a set.
+const targetKey = (label, name) => JSON.stringify([label, name]);
+function targetSets(label, name, sess) {
+  const saved = S.setTargets[targetKey(label, name)];
+  if (saved != null) return saved;
+  const past = sess.filter(x => x.date < todayISO() && x.label === label).slice(-5);
+  const counts = new Map();
+  for (const {sets} of past) counts.set(sets.length, (counts.get(sets.length) || 0) + 1);
+  return [...counts.keys()].sort((a,b) => counts.get(b) - counts.get(a) || b - a)[0] || 2;
+}
+
 function plan() {
   const t = todayISO(), d = getDay(), label = d.label;
   const order = [...d.order];
@@ -367,7 +384,7 @@ function plan() {
     const sess = sessionsFor(name);
     const today = sess.find(x => x.date === t)?.sets || [];
     const prev = [...sess].reverse().find(x => x.date < t) || null;
-    const planned = Math.max(1, prev ? prev.sets.length : 2);
+    const planned = targetSets(label, name, sess);
     const done = today.length >= planned;
     return {name, today, prev, planned, done, skipped: !done && d.skipped.includes(name), swappedFor: d.swapped[name] || null};
   });
@@ -611,6 +628,7 @@ function logSet(i) {
   const setNo = Math.max(0, ...i.today.map(s => s.set_number)) + 1;
   const rec = {client_id:crypto.randomUUID(), workout_date:todayISO(), session_label:currentLabel(),
     exercise:i.name, exercise_id:exInfo(i.name)?.id ?? null, set_number:setNo, ...L, reps:ui.reps, logged_at:new Date().toISOString()};
+  S.setTargets[targetKey(rec.session_label, i.name)] ??= i.planned;
   S.pending.push(rec);
   if (S.focus?.name === i.name && i.today.length + 1 >= i.planned) S.focus = null;
   ui.forName = null;
@@ -921,12 +939,18 @@ function openDetail(name, list, dir = 0) {
       <div class="delta">${delta}</div>
       ${chartSVG(pts, numeric)}
       <p class="note">${numeric
-        ? 'Score = load × (1 + reps ÷ 30). It goes up when you add weight or reps. Levels and kg are scored separately, so compare this exercise only with itself.'
-        : 'This exercise uses pin settings, so it’s tracked by reps for now.'}</p>`
+        ? 'Score = load × (1 + reps ÷ 30). It goes up when you add weight or reps. For two pegs, 20/7.5 counts as 27.5 kg. Compare this exercise only with itself.'
+        : 'Some loads have no numeric weight, so this chart uses reps. Enter two peg weights as 20/7.5.'}</p>`
       : `<div class="empty">${sc.pts.length ? 'Nothing in this time range.' : 'No sets logged yet.'}</div>`}
     </div>
     ${todaySets.length ? `<p class="group">Today · tap a set to remove it</p><div class="chips">${todaySets.map(chipHTML).join('')}</div>` : ''}
     ${isNext ? '' : `<button class="primary" id="doNext" style="margin-top:12px">${item?.skipped ? 'Unskip and do this next' : 'Do this next'}</button>`}
+    <div class="card">
+      <p class="metric">Planned sets</p>
+      ${['A','B'].map(label => `<label class="steprow">Session ${label}
+        <input data-target="${label}" type="number" min="1" step="1" inputmode="numeric" value="${targetSets(label, name, sess)}"> sets</label>`).join('')}
+      <p class="note">Saved on this device. Extra or missed sets won’t change your plan.</p>
+    </div>
     <div class="hist">${[...sess].reverse().map(x => `<div class="row"><span class="d">${fmtDate(x.date)}${x.label ? ` · ${esc(x.label)}` : ''}</span><span class="s">${esc(fmtSets(x.sets))}</span></div>`).join('')}</div>
     <details class="notes" ${info?.notes ? 'open' : ''}><summary>Machine notes</summary>
       <textarea id="exNote" rows="2" placeholder="Seat height, which machine, pin setup">${esc(info?.notes || '')}</textarea>
@@ -951,6 +975,16 @@ function openDetail(name, list, dir = 0) {
     const e = exInfo(name); if (!e) return;
     Object.assign(e, patch, {dirty:true}); save(); sync();
   };
+  el.querySelectorAll('[data-target]').forEach(input => input.onchange = () => {
+    const label = input.dataset.target, count = input.valueAsNumber;
+    if (!Number.isSafeInteger(count) || count < 1) {
+      input.value = targetSets(label, name, sess);
+      return;
+    }
+    S.setTargets[targetKey(label, name)] = count;
+    save();
+    render();
+  });
   el.querySelector('#exNote').onchange = e => saveEx({notes:e.target.value.trim()});
   el.querySelector('#exStep')?.addEventListener('change', e => { const v = Number(e.target.value); if (v > 0) saveEx({load_step:v}); });
   const dn = el.querySelector('#doNext');
@@ -1457,11 +1491,17 @@ function sessionScores() {
 const foodBetween = (a, b) => S.foodLog.filter(r => { const t = Date.parse(r.eaten_at); return t >= a && t < b; });
 const nightBefore = d => S.sleep.find(s => s.wake_at && dayOfTs(s.wake_at) === d);
 const dayTotals = d => sumN(logOn(d));
+// Amount in a time window. Needs food logged that day, so an unlogged day isn't read as zero.
+// Within a logged day, a food with no value counts as none (chicken has no caffeine listed).
+function windowTotal(day, rows, key) {
+  if (!logOn(day).length) return null;
+  return rows.reduce((sum, r) => { const v = Number(r.nutrients?.[key]); return sum + (Number.isFinite(v) ? v : 0); }, 0);
+}
 function factors() {
   const H = 3600000;
   return [
     {key:'carbs4', label:'Carbs in the 4 h before training', unit:'g', need:'food logged before timed sessions',
-      x: s => s.start ? sumN(foodBetween(s.start - 4 * H, s.start)).carbs || 0 : null},
+      x: s => s.start ? windowTotal(s.date, foodBetween(s.start - 4 * H, s.start), 'carbs') : null},
     {key:'gap', label:'Hours since last meal', unit:'h', need:'food logged before timed sessions',
       x: s => { if (!s.start) return null; const m = foodBetween(s.start - 12 * H, s.start).at(-1); return m ? (s.start - Date.parse(m.eaten_at)) / H : null; }},
     {key:'tod', label:'Time of day you started', unit:'h', need:'sessions logged in the app (times are new)', fmt: v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`,
@@ -1475,7 +1515,7 @@ function factors() {
     {key:'sleep', label:'Sleep the night before', unit:'h', need:'sleep logged before gym days',
       x: s => { const n = nightBefore(s.date); return n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / H : null; }},
     {key:'caf3', label:'Caffeine in the 3 h before training', unit:'mg', need:'caffeine logged before timed sessions',
-      x: s => s.start ? sumN(foodBetween(s.start - 3 * H, s.start)).caffeine_mg || 0 : null},
+      x: s => s.start ? windowTotal(s.date, foodBetween(s.start - 3 * H, s.start), 'caffeine_mg') : null},
   ];
 }
 function stats(pts) {
@@ -1515,7 +1555,7 @@ function renderInsights() {
   const cafPts = S.sleep.filter(s => s.wake_at).map(s => {
     const d = dayOfTs(Date.parse(s.bed_at) - 6 * 3600000), rows = logOn(d); if (!rows.length) return null;
     const after = rows.filter(r => new Date(r.eaten_at).getHours() >= 14);
-    return {x: sumN(after).caffeine_mg || 0, y: (Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000};
+    return {x: windowTotal(d, after, 'caffeine_mg'), y: (Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000};
   }).filter(Boolean);
   const cs = stats(cafPts);
   const cafCard = `<div class="card chartcard icard"><p class="metric">Caffeine after 2 pm vs that night’s sleep</p>${cafPts.length < 2 ? '<p class="note">Needs food and sleep logged on the same days.</p>'
@@ -1523,7 +1563,7 @@ function renderInsights() {
   $('#app').innerHTML = `<div class="wrap">${head('Insights', 'How food, sleep, caffeine and timing line up with your sessions')}
     <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
       <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
-    <p class="group" style="margin-top:20px">What lines up with better sessions</p>${cards.join('')}
+    <p class="group" style="margin-top:20px">What lines up with better sessions</p><p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
     <p class="group" style="margin-top:20px">Sleep</p>${cafCard}
     <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
   </div>`;
@@ -1702,3 +1742,4 @@ boot();
 </script>
 </body>
 </html>
+
