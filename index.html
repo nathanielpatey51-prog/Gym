@@ -154,6 +154,8 @@ details.notes textarea{width:100%;margin-top:8px;background:var(--raised);border
 .keyrow i.blank{background:#2C2C2F;border:1px solid rgba(255,255,255,.12)}
 .mini{display:block;width:100%;text-align:left;padding:8px 0 4px;border-bottom:1px solid var(--line)}
 .minihead{display:flex;justify-content:space-between;font-size:14px}
+.seg.range{margin:4px 0 8px}
+.seg.range button{padding:6px 4px;font-size:12px}
 </style>
 </head>
 <body>
@@ -755,8 +757,8 @@ function multiChartSVG(series, dates) {
   });
   for (const s of series) {
     const path = s.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.pct).toFixed(1)}`).join(' ');
-    if (s.pts.length > 1) g += `<path d="${path}" fill="none" stroke="${s.colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    s.pts.forEach((p, i) => g += `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.pct).toFixed(1)}" r="${i === s.pts.length - 1 ? 3.5 : 2.5}" fill="${s.colour}"/>`);
+    if (s.pts.length > 1) g += `<path d="${path}" fill="none" stroke="${s.colour}" stroke-width="${s.thin ? 1.25 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (!s.thin) s.pts.forEach((p, i) => g += `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.pct).toFixed(1)}" r="${i === s.pts.length - 1 ? 3.5 : 2.5}" fill="${s.colour}"/>`);
   }
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Change over time by exercise">${g}</svg>`;
 }
@@ -822,10 +824,10 @@ function openDetail(name, list, dir = 0) {
   list = list && list.includes(name) ? list : plan().items.map(x => x.name);
   if (!list.includes(name)) list = [name];
   const idx = list.indexOf(name);
-  const {sess, numeric, pts} = scorer(name);
+  const sc = scorer(name), {sess, numeric} = sc, pts = inRange(sc.pts);
   const fmtV = v => numeric ? v.toFixed(1) : `${fmtReps(v)} reps`;
   const pct = (a, b) => pctTxt((a - b) / b * 100);
-  let delta = 'Log another session to see a trend';
+  let delta = sc.pts.length && !pts.length ? 'Nothing in this time range' : 'Log another session to see a trend';
   if (pts.length > 1) {
     const last = pts.at(-1), prev = pts.at(-2), first = pts[0];
     delta = `${pct(last.v, prev.v)} vs ${fmtDate(prev.date)}`;
@@ -840,15 +842,15 @@ function openDetail(name, list, dir = 0) {
   el.innerHTML = `<div class="wrap">
     <header style="align-items:center"><div style="min-width:0"><h1>${esc(name)}</h1>${info?.primary_muscle ? `<div class="sub">${esc(info.primary_muscle)}${info.secondary_muscles?.length ? ` · also ${esc(info.secondary_muscles.join(', '))}` : ''}</div>` : ''}</div><button class="secondary" id="close">Close</button></header>
     ${list.length > 1 ? `<div class="pager"><button id="pgPrev" ${idx ? '' : 'disabled'} aria-label="Previous exercise">‹ ${idx ? esc(list[idx - 1]) : ''}</button><span>${idx + 1} of ${list.length}</span><button id="pgNext" ${idx < list.length - 1 ? '' : 'disabled'} aria-label="Next exercise">${idx < list.length - 1 ? esc(list[idx + 1]) : ''} ›</button></div>` : ''}
-    <div class="card chartcard">${pts.length ? `
-      <p class="metric">${numeric ? 'Strength score, best set' : 'Reps, best set'}</p>
+    <div class="card chartcard">${sc.pts.length ? rangeSeg() : ''}${pts.length ? `
+      <p class="metric" style="margin-top:12px">${numeric ? 'Strength score, best set' : 'Reps, best set'}</p>
       <div class="bigval">${fmtV(pts.at(-1).v)}</div>
       <div class="delta">${delta}</div>
       ${chartSVG(pts, numeric)}
       <p class="note">${numeric
         ? 'Score = load × (1 + reps ÷ 30). It goes up when you add weight or reps. Levels and kg are scored separately, so compare this exercise only with itself.'
         : 'This exercise uses pin settings, so it’s tracked by reps for now.'}</p>`
-      : '<div class="empty">No sets logged yet.</div>'}
+      : `<div class="empty">${sc.pts.length ? 'Nothing in this time range.' : 'No sets logged yet.'}</div>`}
     </div>
     ${todaySets.length ? `<p class="group">Today · tap a set to remove it</p><div class="chips">${todaySets.map(chipHTML).join('')}</div>` : ''}
     ${isNext ? '' : `<button class="primary" id="doNext" style="margin-top:12px">${item?.skipped ? 'Unskip and do this next' : 'Do this next'}</button>`}
@@ -863,6 +865,7 @@ function openDetail(name, list, dir = 0) {
   el.querySelector('#close').onclick = () => el.remove();
   el.querySelector('#pgPrev')?.addEventListener('click', () => go(idx - 1));
   el.querySelector('#pgNext')?.addEventListener('click', () => go(idx + 1));
+  el.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { MU.range = b.dataset.range; openDetail(name, list); });
   let sx = 0, sy = 0;
   el.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, {passive:true});
   el.addEventListener('touchend', e => {
@@ -887,7 +890,10 @@ function openDetail(name, list, dir = 0) {
 
 // ---------- muscles ----------
 const TREND = {up:{c:'#4F7CF7', label:'Improving', arrow:'↑'}, flat:{c:'#F59E0B', label:'Flat', arrow:'→'}, down:{c:'#F472B6', label:'Dropping', arrow:'↓'}};
-let MU = {mode:'session', sess:null, chosen:null, view:'pct'};
+let MU = {mode:'session', sess:null, chosen:'All', view:'pct', range:'all'};
+const RANGES = [['4w','4 weeks',28],['3m','3 months',91],['6m','6 months',182],['all','All',null]];
+const inRange = pts => { const r = RANGES.find(x => x[0] === MU.range)?.[2]; if (!r) return pts; const from = isoOffset(todayISO(), -(r - 1)); return pts.filter(p => p.date >= from); };
+const rangeSeg = () => `<div class="seg wide range">${RANGES.map(([v, l]) => `<button data-range="${v}" class="${v === MU.range ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 
 function muscleStats() {
   const t = todayISO(), from28 = isoOffset(t, -27);
@@ -930,7 +936,7 @@ function openMuscles(chosen) {
   MU.sess ??= getDay().label;
   if (chosen) MU.chosen = chosen;
   const withData = MUSCLES.filter(m => st.primary[m]?.some(n => sessionsFor(n).length));
-  if (!withData.includes(MU.chosen)) MU.chosen = withData[0] || null;
+  if (MU.chosen !== 'All' && !withData.includes(MU.chosen)) MU.chosen = 'All';
 
   // Diagram fill for each mode.
   let fill, legend = '';
@@ -959,21 +965,33 @@ function openMuscles(chosen) {
 
   // Chart for the chosen muscle.
   let chartBlock = '<div class="empty">No sets logged for this muscle yet.</div>';
-  if (MU.chosen) {
-    const names = st.primary[MU.chosen].filter(n => sessionsFor(n).length);
+  const all = MU.chosen === 'All';
+  const names = all ? S.exercises.map(e => e.name).filter(n => inRange(scorer(n).pts).length)
+    : (st.primary[MU.chosen] || []).filter(n => inRange(scorer(n).pts).length);
+  if (names.length) {
     if (MU.view === 'pct') {
-      const series = names.map((name, k) => {
-        const {pts} = scorer(name); const base = pts[0].v;
+      let series = names.map((name, k) => {
+        const pts = inRange(scorer(name).pts); const base = pts[0].v;
         return {name, colour: LINE_COLOURS[k % LINE_COLOURS.length], pts: pts.map(p => ({date:p.date, pct:(p.v - base) / base * 100}))};
       });
+      if (all) {
+        // Every exercise: the 2 best and 2 worst get colour, the rest stay grey so outliers stand out.
+        series.sort((a, b) => (b.pts.length > 1) - (a.pts.length > 1) || b.pts.at(-1).pct - a.pts.at(-1).pct);
+        const moving = series.filter(s => s.pts.length > 1);
+        const pick = new Set([...moving.slice(0, 2), ...moving.slice(2).slice(-2)]);
+        let k = 0;
+        series.forEach(s => { s.colour = pick.has(s) ? LINE_COLOURS[k++ % LINE_COLOURS.length] : '#55555B'; s.thin = !pick.has(s); });
+        series = [...series.filter(s => s.thin), ...series.filter(s => !s.thin)];
+      }
       const dates = [...new Set(series.flatMap(s => s.pts.map(p => p.date)))].sort();
-      chartBlock = multiChartSVG(series, dates) + `<div class="legend">${series.map(s => {
+      const legendOrder = all ? [...series].sort((a, b) => (b.pts.length > 1) - (a.pts.length > 1) || b.pts.at(-1).pct - a.pts.at(-1).pct) : series;
+      chartBlock = multiChartSVG(series, dates) + `<div class="legend">${legendOrder.map(s => {
         const last = s.pts.at(-1);
         return `<button class="legrow" data-open="${esc(s.name)}"><span class="sw" style="background:${s.colour}"></span><span class="ln">${esc(s.name)}</span><span class="lv">${s.pts.length > 1 ? `${pctTxt(last.pct)} since ${fmtDate(s.pts[0].date)}` : 'One session so far'}</span></button>`;
       }).join('')}</div><p class="note">Each line is one exercise’s best set, as % change from its first session, so kg, levels and pins can share a chart.</p>`;
     } else {
       chartBlock = names.map(name => {
-        const {pts, numeric} = scorer(name);
+        const {numeric} = scorer(name), pts = inRange(scorer(name).pts);
         return `<button class="mini" data-open="${esc(name)}"><div class="minihead"><span>${esc(name)}</span><span class="lv">${numeric ? pts.at(-1).v.toFixed(1) : fmtReps(pts.at(-1).v) + ' reps'}</span></div>${chartSVG(pts, numeric)}</button>`;
       }).join('') + `<p class="note">Strength score per exercise, each on its own scale. Score = load × (1 + reps ÷ 30); pin exercises show reps.</p>`;
     }
@@ -994,9 +1012,10 @@ function openMuscles(chosen) {
       <div class="keyrow">${legend}</div>
       ${progressList ? `<div class="legend">${progressList}</div><p class="note">Average change of each muscle’s main exercises over the last 4 weeks. Tap a muscle on the body to see its exercises.</p>` : '<p class="note">Tap a muscle to see its exercises below.</p>'}
     </div>
-    <div class="mchips" style="margin-top:16px">${withData.map(m => `<button data-pickm="${m}" class="${m === MU.chosen ? 'on' : ''}">${m}</button>`).join('')}</div>
+    <div class="mchips" style="margin-top:16px">${['All', ...withData].map(m => `<button data-pickm="${m}" class="${m === MU.chosen ? 'on' : ''}">${m === 'All' ? 'All exercises' : m}</button>`).join('')}</div>
     <div class="card chartcard" id="muChart">
-      <div class="toprow" style="margin-bottom:8px"><p class="metric">${esc(MU.chosen || '')}</p>${seg('view', [['pct','% change'],['score','Score']], MU.view).replace('seg wide', 'seg')}</div>
+      <div class="toprow" style="margin-bottom:8px"><p class="metric">${all ? 'All exercises' : esc(MU.chosen)}</p>${seg('view', [['pct','% change'],['score','Score']], MU.view).replace('seg wide', 'seg')}</div>
+      ${rangeSeg()}
       ${chartBlock}
     </div>
     <p class="group" style="margin-top:20px">Sets per muscle, last 7 days</p>
@@ -1013,14 +1032,15 @@ function openMuscles(chosen) {
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { MU.mode = b.dataset.mode; openMuscles(); });
   el.querySelectorAll('[data-sess]').forEach(b => b.onclick = () => { MU.sess = b.dataset.sess; openMuscles(); });
   el.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { MU.view = b.dataset.view; openMuscles(); });
+  el.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { MU.range = b.dataset.range; openMuscles(); });
   const pickM = m => {
-    if (!withData.includes(m)) return toast(`Nothing logged for ${m} yet`);
+    if (m !== 'All' && !withData.includes(m)) return toast(`Nothing logged for ${m} yet`);
     openMuscles(m);
     requestAnimationFrame(() => document.querySelector('#muChart')?.scrollIntoView({behavior:'smooth', block:'start'}));
   };
   el.querySelectorAll('[data-pickm]').forEach(b => b.onclick = () => pickM(b.dataset.pickm));
   el.querySelectorAll('[data-muscle]').forEach(g => g.addEventListener('click', () => pickM(g.dataset.muscle)));
-  const muscleList = MU.chosen ? st.primary[MU.chosen].filter(n => sessionsFor(n).length) : [];
+  const muscleList = names;
   el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open, muscleList));
 }
 
