@@ -1057,7 +1057,10 @@ function openDetail(name, list, dir = 0) {
 }
 
 // ---------- muscles ----------
-const TREND = {up:{c:'#4F7CF7', label:'Improving', arrow:'↑'}, flat:{c:'#F59E0B', label:'Flat', arrow:'→'}, down:{c:'#F472B6', label:'Dropping', arrow:'↓'}};
+const TREND = {up:{c:'#22C55E', label:'Improving', arrow:'↑'}, flat:{c:'#F59E0B', label:'Flat', arrow:'→'}, down:{c:'#EF4444', label:'Dropping', arrow:'↓'}};
+// Traffic-light scale for muscle progress: deep red (worst) → red → amber → green → light green (best).
+const TRAFFIC = [[-5,'#991B1B','Dropping a lot'],[-1.5,'#EF4444','Dropping'],[1.5,'#F59E0B','Flat'],[5,'#22C55E','Improving'],[Infinity,'#86EFAC','Improving a lot']];
+const trafficColour = pct => TRAFFIC.find(([lim]) => pct < lim)[1];
 let MU = {mode:'session', sess:null, chosen:'All', view:'pct', range:'all'};
 const RANGES = [['4w','4 weeks',28],['3m','3 months',91],['6m','6 months',182],['all','All',null]];
 const inRange = pts => { const r = RANGES.find(x => x[0] === MU.range)?.[2]; if (!r) return pts; const from = isoOffset(todayISO(), -(r - 1)); return pts.filter(p => p.date >= from); };
@@ -1119,8 +1122,8 @@ function openMuscles(chosen) {
     fill = m => lvl[m] ? {c:'#4F7CF7', o:lvl[m]} : null;
     legend = `<span><i style="background:#4F7CF7"></i>Main</span><span><i style="background:#4F7CF7;opacity:.4"></i>Supporting</span><span><i class="blank"></i>Not trained</span>`;
   } else if (MU.mode === 'progress') {
-    fill = m => st.trend[m] ? {c:TREND[st.trend[m].kind].c, o:1} : null;
-    legend = Object.values(TREND).map(x => `<span><i style="background:${x.c}"></i>${x.arrow} ${x.label}</span>`).join('') + '<span><i class="blank"></i>Not enough data</span>';
+    fill = m => st.trend[m] ? {c:trafficColour(st.trend[m].pct), o:1} : null;
+    legend = [...TRAFFIC].reverse().map(([, c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('') + '<span><i class="blank"></i>Not enough data</span>';
   } else {
     const max = Math.max(1, ...Object.values(st.thisWeek));
     fill = m => st.thisWeek[m] ? {c:'#4F7CF7', o:0.25 + 0.75 * st.thisWeek[m] / max} : null;
@@ -1128,7 +1131,7 @@ function openMuscles(chosen) {
   }
   const progressList = MU.mode === 'progress' ? MUSCLES.filter(m => st.trend[m]).map(m => {
     const tr = st.trend[m], k = TREND[tr.kind];
-    return `<button class="legrow" data-pickm="${m}"><span class="sw" style="background:${k.c}"></span><span class="ln">${m}</span><span class="lv">${k.arrow} ${pctTxt(tr.pct)}</span></button>`;
+    return `<button class="legrow" data-pickm="${m}"><span class="sw" style="background:${trafficColour(tr.pct)}"></span><span class="ln">${m}</span><span class="lv">${k.arrow} ${pctTxt(tr.pct)}</span></button>`;
   }).join('') : '';
 
   // Chart for the chosen muscle.
