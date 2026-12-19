@@ -1518,8 +1518,23 @@ const OFF_CACHE = new Map();
 const withTimeout = (url, ms, signal) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); signal?.addEventListener('abort', () => c.abort());
   return fetch(url, {signal:c.signal}).finally(() => clearTimeout(t)); };
 const goodOff = list => list.filter(p => p.product_name && p.nutriments && (p.nutriments['energy-kcal_100g'] != null || p.nutriments.energy_100g != null)).map(p => offFood(p));
+// Through our own Supabase function first: Safari's privacy protection can block the phone talking to Open Food Facts directly.
+async function viaServer(body, signal) {
+  if (!sb || !session) throw new Error('not signed in');
+  const call = sb.functions.invoke('food-search', {body});
+  const d = await Promise.race([call, new Promise((_, no) => { const t = setTimeout(() => no(new Error('slow')), 15000); signal?.addEventListener('abort', () => { clearTimeout(t); no(new Error('aborted')); }); })]);
+  if (d.error) throw d.error;
+  return d.data;
+}
 async function offSearch(q, signal) {
   const key = q.toLowerCase(); if (OFF_CACHE.has(key)) return OFF_CACHE.get(key);
+  try {
+    const d = await viaServer({q}, signal);
+    if (d.busy) throw Object.assign(new Error('busy'), {busy:true});
+    const res = goodOff(d.products || []);
+    res.sort((a, b) => (b.barcode?.startsWith('50') ? 1 : 0) - (a.barcode?.startsWith('50') ? 1 : 0));
+    OFF_CACHE.set(key, res); return res;
+  } catch (e) { if (signal?.aborted || e.busy) throw e; console.warn('server search', e); }
   let out = null, lastErr;
   try {
     const r = await withTimeout(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=24&langs=en&fields=${OFF_FIELDS}`, 7000, signal);
@@ -1553,8 +1568,9 @@ async function gotCode(code) {
   if (mine) return openAmount(mine);
   const msg = $('#scanMsg'); if (msg) msg.textContent = `Looking up ${code}…`;
   try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,nutriments,serving_quantity,quantity`);
-    const d = await r.json();
+    let d;
+    try { const v = await viaServer({code}); d = v.product ? {status:1, product:v.product} : {status:0}; }
+    catch (e) { console.warn('server lookup', e); d = await (await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`)).json(); }
     if (d.status === 1 && d.product) return openFoodForm(offFood(d.product, code));
   } catch (e) { console.warn(e); }
   toast('Not found. Add it from the label.');
