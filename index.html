@@ -419,6 +419,14 @@ function statusHTML() {
 }
 function renderStatus() { const el = $('#sync'); if (el) el.innerHTML = statusHTML(); }
 
+// Gym visits this week (Monday start) and the average per week since logging began.
+function weekVisitsTxt() {
+  const dates = [...new Set(allSets().map(x => x.workout_date))].sort(); if (!dates.length) return '';
+  const mon = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x.toLocaleDateString('en-CA'); };
+  const wk = mon(todayISO()), thisWk = dates.filter(d => mon(d) === wk).length;
+  const weeks = Math.max(1, Math.round((Date.parse(wk) - Date.parse(mon(dates[0]))) / (7 * 86400000)) + 1);
+  return `${thisWk} session${thisWk === 1 ? '' : 's'} this week · average ${num(dates.length / weeks, 1)} a week`;
+}
 // Personal bests: a set that beats every earlier set of that exercise (not counting the first session).
 function pbIds() {
   const out = new Set(), by = {};
@@ -496,6 +504,7 @@ function renderGym() {
   let h = `<div class="wrap"><header><div>
       <h1>Session ${esc(label)}</h1>
       <div class="sub">${fmtDay(t)} · ${done} of ${active} done${timingTxt(t)}</div>
+      <div class="sub">${weekVisitsTxt()}</div>
       <div class="headrow"><div class="seg">${['A','B'].map(l => `<button data-label="${l}" class="${l === label ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${dayChanged() ? '<button class="link" id="resetOrder">Reset order</button>' : ''}</div>
       ${items.some(i => i.today.length) ? `<div class="feel">Feeling<span style="flex:1"></span>${[1,2,3,4,5].map(n => `<button data-feel="${n}" class="${S.feel[t] === n ? 'on' : ''}" aria-label="Feeling ${n} of 5">${n}</button>`).join('')}</div>` : ''}
@@ -1384,13 +1393,21 @@ function openFoodPicker(q = '') {
       const {qty, ...food} = f; openFoodForm(food);
     });
   };
-  const lookOff = () => {
-    clearTimeout(offT); const s = el.querySelector('#fq').value.trim(); drawOff();
+  let offCtl;
+  const lookOff = (now) => {
+    clearTimeout(offT); offCtl?.abort(); const s = el.querySelector('#fq').value.trim(); drawOff();
     if (s.length < 3) return;
     offT = setTimeout(async () => {
-      try { const res = await offSearch(s); if (el.querySelector('#fq').value.trim() === s) { offRes = res; offQ = s; drawOff(); } }
-      catch (e) { if (el.querySelector('#fq').value.trim() === s) { el.querySelector('#offh').textContent = navigator.onLine ? "Couldn't reach the food database" : 'Offline: only your foods'; } }
-    }, 550);
+      offCtl = new AbortController(); const ctl = offCtl;
+      try { const res = await offSearch(s, ctl.signal); if (el.querySelector('#fq').value.trim() === s) { offRes = res; offQ = s; drawOff(); } }
+      catch (e) {
+        if (ctl.signal.aborted && el.querySelector('#fq').value.trim() !== s) return;
+        if (el.querySelector('#fq').value.trim() !== s) return;
+        const h = el.querySelector('#offh');
+        h.innerHTML = !navigator.onLine ? 'Offline: only your foods' : `${e.busy ? 'Food database is busy, give it a minute.' : 'The food database didn’t answer.'} <button class="link" id="offRetry">Try again</button>`;
+        h.querySelector('#offRetry')?.addEventListener('click', () => lookOff(true));
+      }
+    }, now === true ? 0 : 900);
   };
   const draw = () => {
     const s = el.querySelector('#fq').value.trim().toLowerCase();
@@ -1495,10 +1512,39 @@ function offFood(p, code) {
   const ml = /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
   return {name: p.product_name || 'Scanned food', brand: (p.brands || '').split(',')[0].trim() || null, barcode: code || p.code || null, source: 'openfoodfacts', per100, unit: ml ? 'ml' : 'g', usual_grams: Number(p.serving_quantity) || null, qty: p.quantity || ''};
 }
-async function offSearch(q) {
-  const url = `https://uk.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${OFF_FIELDS}`;
-  const d = await (await fetch(url)).json();
-  return (d.products || []).filter(p => p.product_name && p.nutriments && (p.nutriments['energy-kcal_100g'] != null || p.nutriments.energy_100g != null)).map(p => offFood(p));
+// Text search. Tries Open Food Facts' newer search service first, then the older one.
+// Results are cached so retyping the same word doesn't spend another request (the old service allows ~10 a minute).
+const OFF_CACHE = new Map();
+const withTimeout = (url, ms, signal) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); signal?.addEventListener('abort', () => c.abort());
+  return fetch(url, {signal:c.signal}).finally(() => clearTimeout(t)); };
+const goodOff = list => list.filter(p => p.product_name && p.nutriments && (p.nutriments['energy-kcal_100g'] != null || p.nutriments.energy_100g != null)).map(p => offFood(p));
+async function offSearch(q, signal) {
+  const key = q.toLowerCase(); if (OFF_CACHE.has(key)) return OFF_CACHE.get(key);
+  let out = null, lastErr;
+  try {
+    const r = await withTimeout(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=24&langs=en&fields=${OFF_FIELDS}`, 7000, signal);
+    if (!r.ok) throw new Error('status ' + r.status);
+    const d = await r.json(), hits = d.hits || d.products || [];
+    let res = goodOff(hits);
+    // If the newer service returns products without nutrition, fetch those barcodes in one request.
+    if (!res.length && hits.length) {
+      const codes = hits.map(h => h.code).filter(Boolean).slice(0, 20).join(',');
+      const r2 = await withTimeout(`https://world.openfoodfacts.org/api/v2/search?code=${codes}&fields=${OFF_FIELDS}&page_size=20`, 7000, signal);
+      if (r2.ok) res = goodOff((await r2.json()).products || []);
+    }
+    out = res;
+  } catch (e) { if (signal?.aborted) throw e; lastErr = e; }
+  if (out == null || !out.length) {
+    try {
+      const r = await withTimeout(`https://uk.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${OFF_FIELDS}`, 9000, signal);
+      if (r.status === 429) throw Object.assign(new Error('busy'), {busy:true});
+      if (!r.ok) throw new Error('status ' + r.status);
+      out = goodOff((await r.json()).products || []);
+    } catch (e) { if (signal?.aborted || out == null) throw (e.busy || !lastErr ? e : lastErr); }
+  }
+  // UK products first
+  out.sort((a, b) => (b.barcode?.startsWith('50') ? 1 : 0) - (a.barcode?.startsWith('50') ? 1 : 0));
+  OFF_CACHE.set(key, out); return out;
 }
 
 async function gotCode(code) {

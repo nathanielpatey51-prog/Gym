@@ -1,4 +1,4 @@
-const CACHE = 'gym-v13';
+const CACHE = 'gym-v14';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -11,13 +11,25 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-// Saved copy first so the app opens with no signal, then refresh it in the background.
-// Database calls to Supabase are never cached.
+// The app page itself: try the network first (so updates show on the next open), fall back to the saved copy
+// after 3 seconds or with no signal. Icons etc.: saved copy first. Database and food-search calls are never cached.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('openfoodfacts.org')) return;
+  if (req.mode === 'navigate') {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const saved = cache.match('./index.html');
+      try {
+        const res = await Promise.race([fetch(req, {cache:'no-store'}), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 3000))]);
+        if (res.ok) cache.put('./index.html', res.clone());
+        return res;
+      } catch { return (await saved) || fetch(req); }
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req, {ignoreSearch: req.mode === 'navigate'})
