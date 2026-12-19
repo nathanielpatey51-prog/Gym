@@ -1271,19 +1271,32 @@ const unitOf = id => S.foods.find(f => f.id === id)?.unit || 'g';
 const amtTxt = (n, u) => u === 'serving' ? `${num(n, 1)} serving${Number(n) === 1 ? '' : 's'}` : `${num(n)} ${u}`;
 const logOn = day => S.foodLog.filter(r => dayOfTs(r.eaten_at) === day).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
 
+// Weekly Nutracheck import: Claude adds each week's diary. Due once the last full Mon–Fri isn't in yet.
+function diaryStatus() {
+  const days = [...new Set(S.foodLog.map(r => dayOfTs(Date.parse(r.eaten_at))))].sort(), last = days.at(-1) || null;
+  const t = new Date(todayISO() + 'T12:00:00'), back = (t.getDay() + 2) % 7 || 7; // days back to the most recent finished Friday
+  const fri = new Date(t); fri.setDate(t.getDate() - back); const lastFri = fri.toLocaleDateString('en-CA');
+  const gap = last ? Math.round((Date.parse(todayISO()) - Date.parse(last)) / 86400000) : 99;
+  return {last, due: !last || last < isoOffset(lastFri, -1), gap};
+}
+function diaryBanner() {
+  const st = diaryStatus(); if (!st.due) return '';
+  return `<div class="card chartcard" style="margin-bottom:12px;border-color:rgba(79,124,247,.5)"><p class="metric">Weekly diary due</p>
+    <p class="note" style="margin-top:4px">Food is in up to <b style="color:var(--text)">${st.last ? fmtDay(st.last) : 'nothing yet'}</b>. In Nutracheck, go to Diary and export last week as a PDF, then send it to Claude in the app chat. Logging here still works for testing.</p></div>`;
+}
 function renderFood() {
   const day = S.foodDay || todayISO(), rows = logOn(day), tot = sumN(rows);
   const bar = (k, label, unit, d) => `<div class="mac"><span class="ml">${label}</span><span class="mv">${num(tot[k], d)}${unit}</span></div>`;
   const micros = NUTS.filter(n => n[4] && tot[n[0]]);
   const isToday = day === todayISO();
   let h = `<div class="wrap">${head('Food', `<span class="daynav"><button id="dPrev" aria-label="Previous day">‹</button>${isToday ? 'Today' : fmtDay(day)}<button id="dNext" ${isToday ? 'disabled' : ''} aria-label="Next day">›</button></span>`)}
-    <div class="card chartcard">
+    ${isToday ? diaryBanner() : ''}<div class="card chartcard">
       <p class="metric">Calories</p><div class="bigval">${num(tot.kcal)} kcal</div>
       <div class="macs">${bar('protein','Protein','g',0)}${bar('carbs','Carbs','g',0)}${bar('fat','Fat','g',0)}</div>
       <div class="macs small">${bar('fibre','Fibre','g',0)}${bar('sugar','Sugar','g',0)}${bar('satfat','Sat fat','g',0)}${bar('salt','Salt','g',1)}</div>
       <div class="caf"><span>Caffeine</span><b>${num(tot.caffeine_mg)} mg</b>${lastCaffeine(day)}</div>
       ${isToday ? cafLine() : ''}
-      ${rows.some(r => r.nutrients?.fat == null) ? `<p class="note">${rows.filter(r => r.nutrients?.fat == null).length} item${rows.filter(r => r.nutrients?.fat == null).length > 1 ? 's have' : ' has'} no fat or micro values (from Nutracheck), so those totals are a minimum.</p>` : ''}
+      ${rows.some(r => r.nutrients?.fat == null) ? `<p class="note">${rows.filter(r => r.nutrients?.fat == null).length} item${rows.filter(r => r.nutrients?.fat == null).length > 1 ? 's have' : ' has'} no fat values, so those totals are a minimum.</p>` : ''}
       ${micros.length ? `<details class="notes"><summary>Vitamins and minerals</summary><div class="microlist">${micros.map(n => `<div><span>${n[1]}</span><b>${num(tot[n[0]], n[3])} ${n[2]}</b></div>`).join('')}</div><p class="note">Only from foods whose labels list them, so treat as a floor.</p></details>` : ''}
     </div>
     <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${amtTxt(r.grams, unitOf(r.food_id))} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
@@ -1886,10 +1899,10 @@ function isleState() {
     : `Next: <b>Session ${esc(currentLabel())}</b>${dsl != null ? ` · ${dsl}d since last` : ''}`;
   // food: logged on how many of yesterday and the day before, plus today
   const d = n => new Date(Date.now() - n * dayMs).toLocaleDateString('en-CA');
-  const logged = [1, 2].filter(n => logOn(d(n)).length).length + (logOn(today).length ? 1 : 0);
-  const food = logged >= 2 ? 'good' : logged === 1 ? 'meh' : 'low';
-  const t = dayTotals(today);
-  const foodLn = logOn(today).length ? `<b>${num(t.kcal)} kcal</b> · ${num(t.protein)} g protein today` : 'Nothing logged today';
+  // Food arrives weekly from Nutracheck, so judge by whether the diary is up to date, not by today.
+  const ds = diaryStatus(), t = dayTotals(today);
+  const food = logOn(today).length || !ds.due ? 'good' : ds.gap <= 10 ? 'meh' : 'low';
+  const foodLn = logOn(today).length ? `<b>${num(t.kcal)} kcal</b> · ${num(t.protein)} g protein today` : ds.due ? `<b>Weekly diary due</b> · in up to ${ds.last ? fmtDate(ds.last) : 'nothing'}` : `Diary in up to <b>${fmtDate(ds.last)}</b>`;
   // sleep
   const open = openSleep(), nights = S.sleep.filter(s => s.wake_at).sort((a, b) => b.wake_at.localeCompare(a.wake_at));
   const ln = nights[0], h = ln ? (Date.parse(ln.wake_at) - Date.parse(ln.bed_at)) / 3600000 : null;
