@@ -162,7 +162,7 @@ details.notes textarea{width:100%;margin-top:8px;background:var(--raised);border
 .seg.range button{padding:6px 4px;font-size:12px}
 body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;display:flex;background:rgba(20,20,21,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
-.tabbar button{flex:1;height:44px;border-radius:var(--r-sm);color:var(--muted);font-size:13px;font-weight:500}
+.tabbar button{flex:1;min-width:0;height:44px;border-radius:var(--r-sm);color:var(--muted);font-size:12px;font-weight:500;padding:0 2px}
 .tabbar button.on{color:var(--text);background:var(--raised)}
 .timer{bottom:calc(env(safe-area-inset-bottom) + 58px)!important}
 .toast{bottom:calc(env(safe-area-inset-bottom) + 140px)!important}
@@ -204,6 +204,14 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .bw{display:grid;grid-template-columns:44px 1fr 62px;align-items:center;gap:8px;margin-top:4px;font-size:12px}
 .bw .bl{color:var(--muted)}.bw b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .bw .bt{height:8px;border-radius:4px;background:var(--raised);overflow:hidden}.bw .bt span{display:block;height:100%;border-radius:4px}
+.wq{padding:8px 0;border-bottom:1px solid var(--line)}.wq:last-of-type{border-bottom:0}
+.wql{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--text2);margin-bottom:6px}.wql b{color:var(--text);font-variant-numeric:tabular-nums}
+.w10{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.w10 button{height:34px;border-radius:6px;background:var(--raised);color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.w10 button.fill{background:rgba(79,124,247,.28);color:var(--text)}.w10 button.on{background:var(--accent);color:var(--on-accent);font-weight:600}
+.impact{display:grid;gap:8px}.itile{padding:12px;border-radius:var(--r-sm);background:var(--raised)}
+.itile .it{font-size:14px;font-weight:600}.itile .ir{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-top:6px;color:var(--text2)}
+.itile .ir b{font-weight:600;font-variant-numeric:tabular-nums}.itile .up{color:#86EFAC}.itile .down{color:#FCA5A5}.itile .wait{color:var(--muted);font-weight:500}
 /* ---------- islands home ---------- */
 .sky{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 70% at 50% 0%,#2A2760 0%,#16173A 45%,#0C0D1F 100%);overflow:hidden}
 .sky i{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6;animation:tw 3s ease-in-out infinite}
@@ -214,6 +222,7 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .isles{display:flex;flex-direction:column;gap:4px;padding-bottom:8px}
 .isl{display:block;width:80%;max-width:330px;text-align:center;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
 .isl:nth-child(even){margin-left:auto}
+.isl:nth-child(5){animation-delay:.32s}.isl:nth-child(5) .float{animation-delay:-4.4s}
 .isl:nth-child(2){animation-delay:.08s}.isl:nth-child(3){animation-delay:.16s}.isl:nth-child(4){animation-delay:.24s}
 @keyframes rise{from{opacity:0;transform:translateY(30px) scale(.94)}to{opacity:1;transform:none}}
 .isl .float{animation:bob 5s ease-in-out infinite}
@@ -234,6 +243,8 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 @keyframes dive{to{transform:scale(1.25);opacity:0}}
 .anim{transform-box:fill-box;transform-origin:center}
 .lift{animation:lift 2.2s ease-in-out infinite}
+.hand{transform-box:view-box;transform-origin:40px 98px;animation:hand 6s linear infinite}
+@keyframes hand{to{transform:rotate(360deg)}}
 @keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
 .steam{animation:steam 2.4s ease-out infinite;opacity:0}
 .steam.s2{animation-delay:-.8s}.steam.s3{animation-delay:-1.6s}
@@ -1231,7 +1242,7 @@ function openMuscles(chosen) {
 }
 
 // ================= tabs, food, sleep, insights =================
-const TABS = [['home','Home'],['gym','Gym'],['food','Food'],['sleep','Sleep'],['insights','Insights']];
+const TABS = [['home','Home'],['gym','Gym'],['food','Food'],['sleep','Sleep'],['work','Work'],['insights','Insights']];
 const NUTS = [ // key, label, unit, decimals, micro?
   ['kcal','Calories','kcal',0], ['protein','Protein','g',1], ['carbs','Carbs','g',1], ['sugar','Sugar','g',1],
   ['fat','Fat','g',1], ['satfat','Sat fat','g',1], ['fibre','Fibre','g',1], ['salt','Salt','g',2], ['caffeine_mg','Caffeine','mg',0],
@@ -1243,7 +1254,7 @@ const dayOfTs = ts => new Date(ts).toLocaleDateString('en-CA');
 const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
 const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
 const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
-for (const k of ['foods','foodLog','sleep','weights','q','feelQ','steps','skipDays']) S[k] ??= [];
+for (const k of ['foods','foodLog','sleep','weights','q','feelQ','steps','skipDays','work']) S[k] ??= [];
 S.feel ??= {};
 S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
@@ -1258,17 +1269,18 @@ async function syncQueue() {
 async function fetchMore() {
   if (S.q.length) return; // local changes still waiting: keep them
   const since = new Date(Date.now() - 400 * 86400000).toISOString();
-  const [f, l, sl, w, st, sk] = await Promise.all([
+  const [f, l, sl, w, st, sk, wk] = await Promise.all([
     sb.from('foods').select('*').order('name'),
     sb.from('food_log').select('*').gte('eaten_at', since).order('eaten_at'),
     sb.from('sleep_log').select('*').gte('bed_at', since).order('bed_at'),
     sb.from('body_weight').select('*').order('measured_on'),
     sb.from('daily_steps').select('day,steps').order('day'),
     sb.from('food_skip_days').select('day,note').order('day'),
+    sb.from('work_log').select('day,overall,focus,energy,calm,output,note').order('day'),
   ]);
-  const err = f.error || l.error || sl.error || w.error || st.error || sk.error;
+  const err = f.error || l.error || sl.error || w.error || st.error || sk.error || wk.error;
   if (err) throw err;
-  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data, skipDays:sk.data});
+  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data, skipDays:sk.data, work:wk.data});
   save();
 }
 
@@ -1280,7 +1292,7 @@ function bindTabs() {
 }
 function render() {
   autoWake(); PB = pbIds();
-  if (S.tab === 'home') renderHome(); else if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else renderGym();
+  if (S.tab === 'home') renderHome(); else if (S.tab === 'food') renderFood(); else if (S.tab === 'sleep') renderSleep(); else if (S.tab === 'insights') renderInsights(); else if (S.tab === 'work') renderWork(); else renderGym();
   $('#app').insertAdjacentHTML('beforeend', tabBar());
   bindTabs();
 }
@@ -1701,6 +1713,46 @@ function maintenance() {
   const perDay = (b - a) / span;
   return {ok:true, intake, rateWk: perDay * 7, maint: intake - perDay * 7700, days:days.length};
 }
+// ---------- work ----------
+const WORK_Q = [['overall','How good was the day?'],['focus','How locked in were you? (easy to focus)'],['energy','Energy'],['calm','Calm (10 = no stress)'],['output','Got done what mattered?']];
+const workOn = d => S.work.find(x => x.day === d);
+const workEndMins = d => new Date(d + 'T12:00:00').getDay() === 5 ? 13 * 60 : 16 * 60;
+// Workdays (Mon–Fri) up to today that are over and not yet rated, newest first.
+function unratedWorkdays(n = 7) {
+  const out = [], now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+  for (let k = 0; k < n; k++) { const d = isoOffset(todayISO(), -k); if (!isWorkday(d) || workOn(d)?.overall) continue; if (k === 0 && mins < workEndMins(d)) continue; out.push(d); }
+  return out;
+}
+function renderWork() {
+  const day = S.workDay || (unratedWorkdays()[0] ?? todayISO()), r = workOn(day) || {}, draft = S.workDraft?.day === day ? S.workDraft : {day, ...r};
+  S.workDraft = draft;
+  const scale = (k, label) => `<div class="wq"><div class="wql"><span>${label}</span><b>${draft[k] ?? '–'}</b></div><div class="w10">${Array.from({length:10}, (_, i) => `<button data-wk="${k}" data-v="${i + 1}" class="${draft[k] === i + 1 ? 'on' : ''}${draft[k] && i + 1 <= draft[k] ? ' fill' : ''}" aria-label="${label} ${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
+  const days = Array.from({length:28}, (_, k) => isoOffset(todayISO(), k - 27));
+  const items = days.filter(d => workOn(d)?.overall).map(d => ({day:d, v:workOn(d).overall}));
+  const focusItems = days.filter(d => workOn(d)?.focus).map(d => ({day:d, v:workOn(d).focus}));
+  const un = unratedWorkdays();
+  $('#app').innerHTML = `<div class="wrap">${head('Work', `<span class="daynav"><button id="wPrev" aria-label="Earlier day">‹</button>${day === todayISO() ? 'Today' : fmtDay(day)}<button id="wNext" ${day >= todayISO() ? 'disabled' : ''} aria-label="Later day">›</button></span>`)}
+    ${un.length > 1 || (un.length === 1 && un[0] !== day) ? `<p class="note" style="margin:0 0 10px">Not rated yet: ${un.map(d => `<button class="link" data-wday="${d}">${fmtDate(d)}</button>`).join(', ')}</p>` : ''}
+    <div class="card chartcard">${!isWorkday(day) ? '<p class="note" style="margin:0 0 8px">Weekend day: rate it only if you worked.</p>' : ''}
+      ${WORK_Q.map(([k, l]) => scale(k, l)).join('')}
+      <div class="field" style="margin-top:12px"><label for="wNote">Note (optional)</label><input id="wNote" autocomplete="off" value="${esc(draft.note || '')}" placeholder="e.g. stocktake day, meetings all afternoon"></div>
+      <button class="primary" id="wSave" style="margin-top:12px" ${draft.overall ? '' : 'disabled'}>${r.overall ? 'Update' : 'Save'} ${day === todayISO() ? 'today' : fmtDate(day)}</button>
+    </div>
+    <p class="group" style="margin-top:20px">Last 4 weeks</p>
+    <div class="card chartcard"><p class="metric">How good the day was</p>${dayBars(items, v => num(v, 1) + '/10', `over ${items.length} day${items.length === 1 ? '' : 's'}`)}</div>
+    <div class="card chartcard" style="margin-top:12px"><p class="metric">Focus</p>${dayBars(focusItems, v => num(v, 1) + '/10', '')}</div>
+    <p class="note" style="margin-top:12px">To get prompted after each workday, set up an iPhone Shortcut automation (Mon–Thu 16:15, Fri 13:15) that opens this app with <b>?work=rate</b> on the end of its address. See Insights for what powers your best workdays.</p></div>`;
+  bindSync();
+  $('#wPrev').onclick = () => { S.workDay = isoOffset(day, -1); S.workDraft = null; render(); };
+  $('#wNext').onclick = () => { const n = isoOffset(day, 1); S.workDay = n > todayISO() ? null : n; S.workDraft = null; render(); };
+  document.querySelectorAll('[data-wday]').forEach(b => b.onclick = () => { S.workDay = b.dataset.wday; S.workDraft = null; render(); });
+  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => { draft.note = $('#wNote').value; draft[b.dataset.wk] = Number(b.dataset.v); render(); });
+  $('#wSave').onclick = () => {
+    const row = {day, note:$('#wNote').value.trim() || null}; for (const [k] of WORK_Q) row[k] = draft[k] ?? null;
+    S.work = S.work.filter(x => x.day !== day); S.work.push(row); S.work.sort((a, b) => a.day.localeCompare(b.day));
+    queue('work_log', 'upsert', row); S.workDraft = null; S.workDay = null; save(); render(); toast(`Saved ${fmtDay(day)}: ${row.overall}/10`);
+  };
+}
 function renderSleep() {
   const open = openSleep(), nights = [...S.sleep].filter(s => s.wake_at).sort((a, b) => b.bed_at.localeCompare(a.bed_at)).slice(0, 14);
   const dur = s => Date.parse(s.wake_at) - Date.parse(s.bed_at);
@@ -1875,6 +1927,7 @@ function renderInsights() {
     <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
       <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
     ${visitsCard}${pbCard}${stallCard}
+    <p class="group" style="margin-top:20px">What powers gym and work</p>${impactTiles()}
     <p class="group" style="margin-top:20px">Everything together</p>${allTogetherCard()}${bestWorstCard()}
     <p class="group" style="margin-top:20px">Body</p>${bodyCard}${stepsCard()}
     <p class="group" style="margin-top:20px">What lines up with better sessions</p>${feelCard}<p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
@@ -1896,16 +1949,55 @@ function stepsCard() {
   const bars = v.map((x, k) => `<g>${x != null ? `<rect x="${6 + k * 23}" y="${96 - x / mx * 80}" width="16" height="${x / mx * 80}" rx="3" fill="${k === 13 ? '#4F7CF7' : '#3B4A7A'}"/>` : `<rect x="${6 + k * 23}" y="94" width="16" height="2" rx="1" fill="#2A2F3A"/>`}${k % 4 === 1 || k === 13 ? `<text class="ax" x="${14 + k * 23}" y="112" text-anchor="middle">${fmtDate(days[k])}</text>` : ''}</g>`).join('');
   return `<div class="card chartcard icard"><p class="metric">Steps</p><div class="bigval">${num(Math.round(avg / 100) * 100)} a day</div><div class="delta">Average of ${have.length} day${have.length > 1 ? 's' : ''} in the last 2 weeks</div><svg viewBox="0 0 330 116" width="100%">${bars}</svg><p class="note">Busy step days raise what you burn, so the maintenance estimate above already reflects them.</p></div>`;
 }
+// What powers gym and work: WHOOP-style tiles. Each tile splits days by one habit and compares the outcome.
+// A result shows only with at least IMPACT_MIN on each side; until then it says how many more are needed.
+const IMPACT_MIN = 5;
+function impactTiles() {
+  const H = 3600000, ss = sessionScores().filter(x => x.score != null), wd = S.work.filter(x => x.overall).map(x => ({date:x.day, y:x.overall}));
+  const sleepH = d => { const n = nightBefore(d); return n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / H : null; };
+  const stepsY = d => S.steps.find(x => x.day === isoOffset(d, -1))?.steps ?? null;
+  const kcalY = d => { const r = logFor(isoOffset(d, -1)); return r.length ? sumN(r).kcal || 0 : null; };
+  const protY = d => { const r = logFor(isoOffset(d, -1)); return r.length ? sumN(r).protein || 0 : null; };
+  const kg = S.weights.at(-1)?.kg || 80;
+  const cafBy = (d, hh) => logFor(d).length ? sumN(foodBetween(Date.parse(d + 'T00:00:00'), Date.parse(d + 'T00:00:00') + hh * H)).caffeine_mg || 0 : null;
+  const gymDays = new Set(ss.map(x => x.date)), allGym = new Set(allSets().map(x => x.workout_date));
+  const med = arr => { const v = arr.filter(x => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+  const allDays = [...new Set([...ss.map(x => x.date), ...wd.map(x => x.date)])];
+  const stepMed = med(allDays.map(stepsY)) ?? 8000, kcalMed = Math.max(1500, med(allDays.map(kcalY)) ?? 2200);
+  const T = [
+    {label:'Slept 7 h or more the night before', test: d => { const v = sleepH(d); return v == null ? null : v >= 7; }},
+    {label:`Big step day before (${num(Math.round(stepMed / 500) * 500)}+)`, test: d => { const v = stepsY(d); return v == null ? null : v >= stepMed; }},
+    {label:`Ate ${num(Math.round(kcalMed / 100) * 100)}+ kcal the day before`, test: d => { const v = kcalY(d); return v == null ? null : v >= kcalMed; }},
+    {label:`Protein ${Math.round(1.6 * kg)} g+ the day before (1.6 g/kg)`, test: d => { const v = protY(d); return v == null ? null : v >= 1.6 * kg; }},
+    {label:'Caffeine before training / by 3 pm', test: (d, o) => { if (o === 'gym') { const s = ss.find(x => x.date === d); if (!s?.start) return null; const r = foodBetween(s.start - 4 * H, s.start); return logFor(d).length ? (sumN(r).caffeine_mg || 0) > 0 : null; } const v = cafBy(d, 15); return v == null ? null : v > 0; }},
+    {label:'Trained the day before', test: d => allGym.size ? allGym.has(isoOffset(d, -1)) : null, only:'work'},
+    {label:'Good workday (7+/10)', test: d => { const w = workOn(d)?.overall; return w == null ? null : w >= 7; }, only:'gym'},
+    {label:'Gym session that day', test: d => allGym.size ? allGym.has(d) : null, only:'work'},
+  ];
+  const side = (pts, test, o) => { const yes = [], no = []; for (const p of pts) { const t = test(p.date, o); if (t === true) yes.push(p.y); else if (t === false) no.push(p.y); } return {yes, no}; };
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const line = (name, sd, fmt) => {
+    const need = Math.max(0, IMPACT_MIN - sd.yes.length) + Math.max(0, IMPACT_MIN - sd.no.length);
+    if (need) return `<div class="ir"><span>${name}</span><b class="wait">${sd.yes.length} yes · ${sd.no.length} no — needs ${need} more</b></div>`;
+    const diff = avg(sd.yes) - avg(sd.no);
+    return `<div class="ir"><span>${name}</span><b class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${fmt(diff)}</b></div>`;
+  };
+  const gymPts = ss.map(x => ({date:x.date, y:x.score}));
+  return `<div class="impact">${T.map(t => `<div class="itile"><div class="it">${t.label}</div>
+    ${t.only !== 'work' ? line('Gym', side(gymPts, t.test, 'gym'), d => `${d >= 0 ? '+' : ''}${num(d, 1)}% strength score`) : ''}
+    ${t.only !== 'gym' ? line('Work', side(wd, t.test, 'work'), d => `${d >= 0 ? '+' : ''}${num(d, 1)} points out of 10`) : ''}</div>`).join('')}</div>
+    <p class="note">Each tile compares days with the habit against days without. Green means the outcome was better with it. Needs ${IMPACT_MIN} days each way before it shows a number, and it’s a pattern in your data, not proof of cause.</p>`;
+}
 // One view of everything: a row per measure, a column per day, darker = higher (each row against your own range).
 function dayRow(d, SS) {
   const n = S.sleep.find(x => x.wake_at && dayOfTs(x.wake_at) === d), f = logFor(d), t = sumN(f);
   const sc = SS.find(x => x.date === d);
   return {sleep: n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / 3600000 : null, kcal: f.length ? t.kcal || 0 : null, protein: f.length ? t.protein || 0 : null,
-    steps: S.steps.find(x => x.day === d)?.steps ?? null, gym: sc ? (sc.score ?? 0) : null, gymDone: !!sc};
+    steps: S.steps.find(x => x.day === d)?.steps ?? null, work: workOn(d)?.overall ?? null, gym: sc ? (sc.score ?? 0) : null, gymDone: !!sc};
 }
 function allTogetherCard() {
   const N = 21, days = Array.from({length:N}, (_, k) => isoOffset(todayISO(), k - N + 1)), SS = sessionScores(), rows = days.map(d => dayRow(d, SS));
-  const R = [['sleep','Sleep','#8B7CF6', v => hrs(v * 3600000)], ['kcal','Calories','#F59E0B', v => num(v)], ['protein','Protein','#22C55E', v => num(v) + 'g'], ['steps','Steps','#38BDF8', v => num(Math.round(v / 100) * 100)], ['gym','Gym','', v => (v >= 0 ? '+' : '') + num(v, 1) + '%']];
+  const R = [['sleep','Sleep','#8B7CF6', v => hrs(v * 3600000)], ['kcal','Calories','#F59E0B', v => num(v)], ['protein','Protein','#22C55E', v => num(v) + 'g'], ['steps','Steps','#38BDF8', v => num(Math.round(v / 100) * 100)], ['work','Work','#E879F9', v => v + '/10'], ['gym','Gym','', v => (v >= 0 ? '+' : '') + num(v, 1) + '%']];
   const LW = 62, cw = (336 - LW) / N, rh = 24;
   let g = '';
   R.forEach(([k, label, col], ri) => {
@@ -1938,7 +2030,7 @@ function bestWorstCard() {
 // Everything in one JSON file, plus the sets as CSV, for keeping or handing to another tool.
 async function exportData() {
   const stamp = todayISO();
-  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, food_skip_days:S.skipDays, sleep:S.sleep, body_weight:S.weights, daily_steps:S.steps};
+  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, food_skip_days:S.skipDays, sleep:S.sleep, body_weight:S.weights, daily_steps:S.steps, work_log:S.work};
   const cols = ['workout_date','session_label','exercise','set_number','load_text','load_unit','reps','logged_at'];
   const csv = [cols.join(','), ...allSets().map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
   const files = [new File([JSON.stringify(data, null, 1)], `my-data-${stamp}.json`, {type:'application/json'}), new File([csv], `sets-${stamp}.csv`, {type:'text/csv'})];
@@ -1985,6 +2077,14 @@ const ISLE = (() => {
       ${[['', 126, 52, 11], ['z2', 136, 44, 14], ['z3', 148, 34, 17]].map(([c, x, y, f]) => `<text class="zz ${c}" x="${x}" y="${y}" font-size="${f}" font-weight="700" fill="#C7D2FE" font-family="-apple-system,system-ui">z</text>`).join('')}
       <rect x="170" y="94" width="4" height="32" fill="#7A5230"/><rect x="208" y="94" width="4" height="32" fill="#7A5230"/>
       <path d="M172 98 Q191 120 210 98" stroke="#F9A8D4" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+    work: svg(base('#3E8E41', '#5DBB63') + `
+      <rect x="62" y="40" width="64" height="86" rx="3" fill="#CBD5E1"/><rect x="62" y="40" width="64" height="8" fill="#94A3B8"/>
+      ${[0,1,2,3].map(r => [0,1,2].map(c => `<rect class="${(r + c) % 3 === 0 ? 'glow' : ''}" x="${70 + c * 18}" y="${54 + r * 16}" width="12" height="10" rx="1.5" fill="${(r + c) % 2 ? '#FCD34D' : '#64748B'}"/>`).join('')).join('')}
+      <rect x="86" y="112" width="16" height="14" fill="#475569"/>
+      <rect x="140" y="104" width="56" height="5" rx="2" fill="#8B5E3C"/><rect x="146" y="109" width="4" height="17" fill="#6D4C41"/><rect x="186" y="109" width="4" height="17" fill="#6D4C41"/>
+      <rect x="150" y="86" width="30" height="18" rx="2" fill="#334155"/><rect class="glow" x="153" y="89" width="24" height="12" rx="1" fill="#38BDF8"/>
+      <rect x="185" y="94" width="8" height="10" rx="2" fill="#F8FAFC"/><path class="steam" d="M189 90 q-3 -4 0 -8" stroke="#fff" stroke-width="2" fill="none"/>
+      <circle cx="40" cy="98" r="11" fill="#F8FAFC" stroke="#475569" stroke-width="2"/><line class="hand" x1="40" y1="98" x2="40" y2="90" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/><line x1="40" y1="98" x2="45" y2="98" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/><rect x="38" y="108" width="4" height="18" fill="#64748B"/>`),
     insights: svg(base('#3E8E41', '#5DBB63') + `
       <rect class="grow" x="44" y="80" width="20" height="46" rx="3" fill="#4F7CF7"/><rect class="grow g2" x="70" y="62" width="20" height="64" rx="3" fill="#7C9CFF"/><rect class="grow g3" x="96" y="90" width="20" height="36" rx="3" fill="#22C55E"/>
       <polyline points="54,66 80,48 106,74 128,40" fill="none" stroke="#FDE68A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="40" r="4" fill="#FDE68A"/>
@@ -2017,11 +2117,15 @@ function isleState() {
   const recent = ln && Date.now() - Date.parse(ln.wake_at) < 36 * 3600000;
   const sleep = !recent ? (open ? 'good' : 'low') : h >= 7 ? 'good' : h >= 6 ? 'meh' : 'low';
   const sleepLn = open ? `In bed since <b>${hhmm(open.bed_at)}</b>` : recent ? `Last night <b>${hrs(h * 3600000)}</b>` : 'No sleep logged lately';
+  // work: rated after each workday
+  const un = unratedWorkdays(), lastW = [...S.work].filter(x => x.overall).sort((a, b) => b.day.localeCompare(a.day))[0];
+  const work = un.length >= 2 ? 'low' : un.length === 1 ? 'meh' : lastW && lastW.overall <= 4 ? 'meh' : 'good';
+  const workLn = un.length ? `<b>Rate ${un[0] === today ? 'today' : fmtDate(un[0])}</b>${un.length > 1 ? ` · ${un.length} days to rate` : ''}` : lastW ? `Last: <b>${lastW.overall}/10</b> · focus ${lastW.focus ?? '–'}/10` : 'Rate your workday after work';
   // insights: the other islands combined
-  const all = [gym, food, sleep], lows = all.filter(x => x === 'low').length;
+  const all = [gym, food, sleep, work], lows = all.filter(x => x === 'low').length;
   const insights = lows >= 2 ? 'low' : all.every(x => x === 'good') ? 'good' : 'meh';
   const insLn = sc != null ? `Last session <b>${sc >= 0 ? '+' : ''}${num(sc, 1)}%</b> vs your recent best` : 'Needs a few more sessions';
-  return {gym:[gym, gymLn], food:[food, foodLn], sleep:[sleep, sleepLn], insights:[insights, insLn]};
+  return {gym:[gym, gymLn], food:[food, foodLn], sleep:[sleep, sleepLn], work:[work, workLn], insights:[insights, insLn]};
 }
 
 function renderHome() {
@@ -2030,7 +2134,7 @@ function renderHome() {
   const stars = Array.from({length:40}, (_, i) => `<i style="left:${(i * 37) % 100}%;top:${(i * 53) % 100}%;animation-delay:-${(i % 7) * .45}s"></i>`).join('');
   const clouds = [[12, 0], [46, -14], [78, -27]].map(([y, dl]) => `<span class="cl" style="top:${y}%;width:${120 + y}px;animation-delay:${dl}s"></span>`).join('');
   $('#app').innerHTML = `<div class="sky">${stars}${clouds}</div><div class="wrap home">${head(`${hi}, Nathaniel`, 'Where to?')}
-    <div class="isles">${[['gym', 'Gym'], ['food', 'Food'], ['sleep', 'Sleep'], ['insights', 'Insights']].map(([k, n]) =>
+    <div class="isles">${[['gym', 'Gym'], ['food', 'Food'], ['sleep', 'Sleep'], ['work', 'Work'], ['insights', 'Insights']].map(([k, n]) =>
       `<button class="isl ${st[k][0]}" data-isle="${k}" aria-label="${n}"><div class="float">${ISLE[k]}</div><div class="nm">${n}</div><div class="ln">${st[k][1]}</div></button>`).join('')}</div></div>`;
   document.querySelectorAll('[data-isle]').forEach(b => b.onclick = () => {
     b.classList.add('go');
@@ -2045,6 +2149,7 @@ function handleLink() {
   if (TABS.some(t => t[0] === p.get('go'))) S.tab = p.get('go');
   const sl = p.get('sleep'); history.replaceState(null, '', location.pathname);
   if (sl === 'bed' || sl === 'up') { S.tab = 'sleep'; setTimeout(() => sleepTap(sl), 300); }
+  if (p.get('work')) { S.tab = 'work'; S.workDay = null; }
   // From the iPhone Shortcut: ?steps=8423&day=2026-12-18 (day defaults to yesterday)
   const stp = Math.round(Number(String(p.get('steps') || '').replace(/[^0-9.]/g, '')));
   if (p.has('steps') && Number.isFinite(stp)) {
