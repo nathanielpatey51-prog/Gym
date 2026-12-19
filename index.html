@@ -1222,7 +1222,7 @@ const dayOfTs = ts => new Date(ts).toLocaleDateString('en-CA');
 const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
 const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
 const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
-for (const k of ['foods','foodLog','sleep','weights','q','feelQ']) S[k] ??= [];
+for (const k of ['foods','foodLog','sleep','weights','q','feelQ','steps']) S[k] ??= [];
 S.feel ??= {};
 S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
@@ -1237,15 +1237,16 @@ async function syncQueue() {
 async function fetchMore() {
   if (S.q.length) return; // local changes still waiting: keep them
   const since = new Date(Date.now() - 400 * 86400000).toISOString();
-  const [f, l, sl, w] = await Promise.all([
+  const [f, l, sl, w, st] = await Promise.all([
     sb.from('foods').select('*').order('name'),
     sb.from('food_log').select('*').gte('eaten_at', since).order('eaten_at'),
     sb.from('sleep_log').select('*').gte('bed_at', since).order('bed_at'),
     sb.from('body_weight').select('*').order('measured_on'),
+    sb.from('daily_steps').select('day,steps').order('day'),
   ]);
-  const err = f.error || l.error || sl.error || w.error;
+  const err = f.error || l.error || sl.error || w.error || st.error;
   if (err) throw err;
-  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)}))});
+  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data});
   save();
 }
 
@@ -1734,6 +1735,8 @@ function factors() {
       x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).protein || 0 : null; }},
     {key:'kcal1', label:'Calories the day before', unit:'kcal', need:'food logged the day before a session',
       x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).kcal || 0 : null; }},
+    {key:'steps1', label:'Steps the day before', unit:'', need:'steps sent from the Health app', fmt: v => num(Math.round(v / 100) * 100),
+      x: s => S.steps.find(x => x.day === isoOffset(s.date, -1))?.steps ?? null},
     {key:'sleep', label:'Sleep the night before', unit:'h', need:'sleep logged before gym days',
       x: s => { const n = nightBefore(s.date); return n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / H : null; }},
     {key:'caf3', label:'Caffeine in the 3 h before training', unit:'mg', need:'caffeine logged before timed sessions',
@@ -1816,7 +1819,7 @@ function renderInsights() {
     <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
       <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
     ${visitsCard}${pbCard}${stallCard}
-    <p class="group" style="margin-top:20px">Body</p>${bodyCard}
+    <p class="group" style="margin-top:20px">Body</p>${bodyCard}${stepsCard()}
     <p class="group" style="margin-top:20px">What lines up with better sessions</p>${feelCard}<p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
     <p class="group" style="margin-top:20px">Sleep</p>${bedCafCard}${cafCard}
     <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
@@ -1827,10 +1830,19 @@ function renderInsights() {
   $('#export').onclick = exportData;
 }
 
+// Steps from Apple Health (via Shortcut): last 14 days as bars, with the average.
+function stepsCard() {
+  const days = Array.from({length:14}, (_, k) => isoOffset(todayISO(), k - 14)), v = days.map(d => S.steps.find(x => x.day === d)?.steps ?? null);
+  const have = v.filter(x => x != null);
+  if (!have.length) return `<div class="card chartcard icard"><p class="metric">Steps</p><p class="note">None yet. Set up the iPhone Shortcut that sends yesterday’s steps from the Health app each morning.</p></div>`;
+  const mx = Math.max(10000, ...have), avg = have.reduce((a, b) => a + b, 0) / have.length;
+  const bars = v.map((x, k) => `<g>${x != null ? `<rect x="${6 + k * 23}" y="${96 - x / mx * 80}" width="16" height="${x / mx * 80}" rx="3" fill="${k === 13 ? '#4F7CF7' : '#3B4A7A'}"/>` : `<rect x="${6 + k * 23}" y="94" width="16" height="2" rx="1" fill="#2A2F3A"/>`}${k % 4 === 1 || k === 13 ? `<text class="ax" x="${14 + k * 23}" y="112" text-anchor="middle">${fmtDate(days[k])}</text>` : ''}</g>`).join('');
+  return `<div class="card chartcard icard"><p class="metric">Steps</p><div class="bigval">${num(Math.round(avg / 100) * 100)} a day</div><div class="delta">Average of ${have.length} day${have.length > 1 ? 's' : ''} in the last 2 weeks</div><svg viewBox="0 0 330 116" width="100%">${bars}</svg><p class="note">Busy step days raise what you burn, so the maintenance estimate above already reflects them.</p></div>`;
+}
 // Everything in one JSON file, plus the sets as CSV, for keeping or handing to another tool.
 async function exportData() {
   const stamp = todayISO();
-  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, sleep:S.sleep, body_weight:S.weights};
+  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, sleep:S.sleep, body_weight:S.weights, daily_steps:S.steps};
   const cols = ['workout_date','session_label','exercise','set_number','load_text','load_unit','reps','logged_at'];
   const csv = [cols.join(','), ...allSets().map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
   const files = [new File([JSON.stringify(data, null, 1)], `my-data-${stamp}.json`, {type:'application/json'}), new File([csv], `sets-${stamp}.csv`, {type:'text/csv'})];
@@ -1937,6 +1949,15 @@ function handleLink() {
   if (TABS.some(t => t[0] === p.get('go'))) S.tab = p.get('go');
   const sl = p.get('sleep'); history.replaceState(null, '', location.pathname);
   if (sl === 'bed' || sl === 'up') { S.tab = 'sleep'; setTimeout(() => sleepTap(sl), 300); }
+  // From the iPhone Shortcut: ?steps=8423&day=2026-12-18 (day defaults to yesterday)
+  const stp = Math.round(Number(String(p.get('steps') || '').replace(/[^0-9.]/g, '')));
+  if (p.has('steps') && Number.isFinite(stp)) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(p.get('day') || '') ? p.get('day') : isoOffset(todayISO(), -1);
+    const row = {day, steps:stp};
+    S.steps = S.steps.filter(x => x.day !== day); S.steps.push(row); S.steps.sort((a, b) => a.day.localeCompare(b.day));
+    queue('daily_steps', 'upsert', row);
+    setTimeout(() => toast(`Saved ${num(stp)} steps for ${fmtDay(day)}`), 400);
+  }
   save();
 }
 
