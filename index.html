@@ -197,6 +197,9 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .tickrow{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
 .tickrow input{width:20px;height:20px;accent-color:var(--accent);flex:none}
 .tickrow .grow{flex:1;min-width:0}.tickrow .meta{font-size:12px;color:var(--muted)}
+.bw{display:grid;grid-template-columns:44px 1fr 62px;align-items:center;gap:8px;margin-top:4px;font-size:12px}
+.bw .bl{color:var(--muted)}.bw b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.bw .bt{height:8px;border-radius:4px;background:var(--raised);overflow:hidden}.bw .bt span{display:block;height:100%;border-radius:4px}
 /* ---------- islands home ---------- */
 .sky{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(120% 70% at 50% 0%,#2A2760 0%,#16173A 45%,#0C0D1F 100%);overflow:hidden}
 .sky i{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6;animation:tw 3s ease-in-out infinite}
@@ -1222,14 +1225,14 @@ const dayOfTs = ts => new Date(ts).toLocaleDateString('en-CA');
 const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
 const num = (v, d = 0) => (Math.round(Number(v || 0) * 10 ** d) / 10 ** d).toLocaleString('en-GB', {maximumFractionDigits:d});
 const hrs = ms => `${Math.floor(ms / 3600000)}h ${String(Math.round(ms / 60000) % 60).padStart(2, '0')}m`;
-for (const k of ['foods','foodLog','sleep','weights','q','feelQ','steps']) S[k] ??= [];
+for (const k of ['foods','foodLog','sleep','weights','q','feelQ','steps','skipDays']) S[k] ??= [];
 S.feel ??= {};
 S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
 function queue(t, op, payload) { S.q.push(op === 'delete' ? {t, op, id:payload} : {t, op, row:payload}); save(); sync(); }
 async function syncQueue() {
   for (const item of [...S.q]) {
-    const res = item.op === 'delete' ? await sb.from(item.t).delete().eq('id', item.id) : await sb.from(item.t).upsert(item.row);
+    const res = item.op === 'delete' ? await sb.from(item.t).delete().eq(item.key || 'id', item.id) : await sb.from(item.t).upsert(item.row);
     if (res.error) throw res.error;
     S.q.shift(); save();
   }
@@ -1237,16 +1240,17 @@ async function syncQueue() {
 async function fetchMore() {
   if (S.q.length) return; // local changes still waiting: keep them
   const since = new Date(Date.now() - 400 * 86400000).toISOString();
-  const [f, l, sl, w, st] = await Promise.all([
+  const [f, l, sl, w, st, sk] = await Promise.all([
     sb.from('foods').select('*').order('name'),
     sb.from('food_log').select('*').gte('eaten_at', since).order('eaten_at'),
     sb.from('sleep_log').select('*').gte('bed_at', since).order('bed_at'),
     sb.from('body_weight').select('*').order('measured_on'),
     sb.from('daily_steps').select('day,steps').order('day'),
+    sb.from('food_skip_days').select('day,note').order('day'),
   ]);
-  const err = f.error || l.error || sl.error || w.error || st.error;
+  const err = f.error || l.error || sl.error || w.error || st.error || sk.error;
   if (err) throw err;
-  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data});
+  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data, skipDays:sk.data});
   save();
 }
 
@@ -1271,6 +1275,14 @@ const sumN = rows => rows.reduce((a, r) => { for (const [k, v] of Object.entries
 const unitOf = id => S.foods.find(f => f.id === id)?.unit || 'g';
 const amtTxt = (n, u) => u === 'serving' ? `${num(n, 1)} serving${Number(n) === 1 ? '' : 's'}` : `${num(n)} ${u}`;
 const logOn = day => S.foodLog.filter(r => dayOfTs(r.eaten_at) === day).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+// Days marked "don't count" (e.g. an untracked dinner) stay in the log but are left out of charts and analysis.
+const skipped = day => S.skipDays.some(x => x.day === day);
+const logFor = day => skipped(day) ? [] : logOn(day);
+function toggleSkip(day) {
+  if (skipped(day)) { S.skipDays = S.skipDays.filter(x => x.day !== day); S.q.push({t:'food_skip_days', op:'delete', id:day, key:'day'}); save(); sync(); toast(`${fmtDay(day)} counts again`); }
+  else { const row = {day, note:'incomplete'}; S.skipDays.push(row); queue('food_skip_days', 'upsert', row); toast(`${fmtDay(day)} left out of charts and Insights`, () => toggleSkip(day)); }
+  render();
+}
 
 // Weekly Nutracheck import: Claude adds each week's diary. Due once the last full Mon–Fri isn't in yet.
 function diaryStatus() {
@@ -1285,13 +1297,34 @@ function diaryBanner() {
   return `<div class="card chartcard" style="margin-bottom:12px;border-color:rgba(79,124,247,.5)"><p class="metric">Weekly diary due</p>
     <p class="note" style="margin-top:4px">Food is in up to <b style="color:var(--text)">${st.last ? fmtDay(st.last) : 'nothing yet'}</b>. In Nutracheck, go to Diary and export last week as a PDF, then send it to Claude in the app chat. Logging here still works for testing.</p></div>`;
 }
+// Bars for counted days only (skipped and empty days are left out, so the chart closes the gap).
+function dayBars(items, fmtV, avgLabel, opts = {}) {
+  if (!items.length) return '<p class="note">Nothing to show yet.</p>';
+  const W = 330, n = items.length, bw = Math.min(22, (W - 10) / n - 3), step = (W - 10) / n, mx = Math.max(...items.map(i => i.v)) * 1.12 || 1;
+  const avg = items.reduce((a, i) => a + i.v, 0) / n, ay = 96 - avg / mx * 80;
+  const every = Math.ceil(n / 7);
+  const bars = items.map((it, k) => { const h = it.v / mx * 80, x = 5 + k * step + (step - bw) / 2;
+    return `<g ${opts.link ? `data-fday="${it.day}" style="cursor:pointer"` : ''}><rect x="${x}" y="${96 - h}" width="${bw}" height="${h}" rx="3" fill="${k === n - 1 ? '#4F7CF7' : '#3B4A7A'}"/>${(n - 1 - k) % every === 0 ? `<text class="ax" x="${k === n - 1 ? x + bw : x + bw / 2}" y="112" text-anchor="${k === n - 1 ? 'end' : 'middle'}">${fmtDate(it.day)}</text>` : ''}</g>`; }).join('');
+  return `<svg viewBox="0 0 ${W} 116" width="100%"><line x1="5" x2="${W - 5}" y1="${ay}" y2="${ay}" stroke="#EDEDED" stroke-opacity=".35" stroke-dasharray="3 4"/>${bars}</svg><p class="note">Dashed line: average ${fmtV(avg)}${avgLabel ? ' ' + avgLabel : ''}.</p>`;
+}
+const FOOD_METRICS = [['kcal','Calories',' kcal',0],['protein','Protein',' g',0],['carbs','Carbs',' g',0],['fat','Fat',' g',0]];
+function foodTrendCard() {
+  const m = FOOD_METRICS.find(x => x[0] === S.foodMetric) || FOOD_METRICS[0];
+  const days = Array.from({length:28}, (_, k) => isoOffset(todayISO(), k - 27));
+  const items = days.filter(d => logFor(d).length).map(d => ({day:d, v:dayTotals(d)[m[0]] || 0}));
+  const nSkip = days.filter(d => skipped(d) && logOn(d).length).length;
+  return `<div class="card chartcard" style="margin-top:12px"><p class="metric">Last 4 weeks</p>
+    <div class="seg" style="margin:8px 0 4px">${FOOD_METRICS.map(x => `<button data-fm="${x[0]}" class="${x === m ? 'on' : ''}">${x[1]}</button>`).join('')}</div>
+    ${dayBars(items, v => num(v, m[3]) + m[2], `on ${items.length} logged day${items.length === 1 ? '' : 's'}`, {link:true})}
+    ${nSkip ? `<p class="note">${nSkip} day${nSkip > 1 ? 's' : ''} marked “don’t count” ${nSkip > 1 ? 'are' : 'is'} hidden.</p>` : ''}<p class="note">Tap a bar to open that day.</p></div>`;
+}
 function renderFood() {
   const day = S.foodDay || todayISO(), rows = logOn(day), tot = sumN(rows);
   const bar = (k, label, unit, d) => `<div class="mac"><span class="ml">${label}</span><span class="mv">${num(tot[k], d)}${unit}</span></div>`;
   const micros = NUTS.filter(n => n[4] && tot[n[0]]);
   const isToday = day === todayISO();
   let h = `<div class="wrap">${head('Food', `<span class="daynav"><button id="dPrev" aria-label="Previous day">‹</button>${isToday ? 'Today' : fmtDay(day)}<button id="dNext" ${isToday ? 'disabled' : ''} aria-label="Next day">›</button></span>`)}
-    ${isToday ? diaryBanner() : ''}<div class="card chartcard">
+    ${isToday ? diaryBanner() : ''}${skipped(day) ? `<div class="card chartcard" style="margin-bottom:12px;border-color:rgba(245,158,11,.5)"><p class="metric">Not counted</p><p class="note" style="margin-top:4px">This day is left out of the charts and Insights, because the log is incomplete.</p></div>` : ''}<div class="card chartcard">
       <p class="metric">Calories</p><div class="bigval">${num(tot.kcal)} kcal</div>
       <div class="macs">${bar('protein','Protein','g',0)}${bar('carbs','Carbs','g',0)}${bar('fat','Fat','g',0)}</div>
       <div class="macs small">${bar('fibre','Fibre','g',0)}${bar('sugar','Sugar','g',0)}${bar('satfat','Sat fat','g',0)}${bar('salt','Salt','g',1)}</div>
@@ -1302,14 +1335,18 @@ function renderFood() {
     </div>
     <div class="list" style="margin-top:12px">${rows.length ? rows.map(r => `<button class="card small" data-entry="${r.id}"><div class="grow"><div class="name">${esc(r.food_name)}</div><div class="meta">${hhmm(r.eaten_at)} · ${amtTxt(r.grams, unitOf(r.food_id))} · ${num(r.nutrients?.protein, 0)} g protein</div></div><span class="tick">${num(r.nutrients?.kcal)} kcal</span></button>`).join('') : `<div class="empty">Nothing logged ${isToday ? 'yet today' : 'this day'}.</div>`}
     <div class="actions two"><button class="secondary" id="scanBtn">Scan barcode</button><button class="primary" id="addFood">+ Add food</button></div>
-    <button class="secondary wide" id="copyDay">Copy from another day, or save a meal</button></div>
-    ${proteinCard(rows)}</div>`;
+    <button class="secondary wide" id="copyDay">Copy from another day, or save a meal</button>
+    ${rows.length ? `<button class="secondary wide" id="skipDay">${skipped(day) ? 'Count this day again' : 'Don’t count this day (log incomplete)'}</button>` : ''}</div>
+    ${proteinCard(rows)}${foodTrendCard()}</div>`;
   $('#app').innerHTML = h; bindSync();
   $('#dPrev').onclick = () => { S.foodDay = isoOffset(day, -1); render(); };
   $('#dNext').onclick = () => { const n = isoOffset(day, 1); S.foodDay = n >= todayISO() ? null : n; render(); };
   $('#addFood').onclick = () => openFoodPicker();
   $('#scanBtn').onclick = () => openScanner();
   $('#copyDay').onclick = () => openCopyDay();
+  $('#skipDay')?.addEventListener('click', () => toggleSkip(day));
+  document.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => { S.foodMetric = b.dataset.fm; save(); render(); });
+  document.querySelectorAll('[data-fday]').forEach(b => b.onclick = () => { S.foodDay = b.dataset.fday === todayISO() ? null : b.dataset.fday; render(); scrollTo(0, 0); });
   document.querySelectorAll('[data-entry]').forEach(b => b.onclick = () => openEntry(S.foodLog.find(r => r.id === b.dataset.entry)));
 }
 // Caffeine left in the body: each drink halves every 5 hours.
@@ -1637,7 +1674,7 @@ const trendOn = (tr, d) => { const k = tr.filter(p => p.date <= d).at(-1); retur
 // Maintenance estimate (MacroFactor's idea): average intake minus the energy in the trend's change, 7,700 kcal per kg.
 function maintenance() {
   const tr = weightTrend(), today = todayISO(), from = isoOffset(today, -27);
-  const days = Array.from({length:28}, (_, k) => isoOffset(from, k)).filter(d => logOn(d).length && d < today);
+  const days = Array.from({length:28}, (_, k) => isoOffset(from, k)).filter(d => logFor(d).length && d < today);
   const inWin = tr.filter(p => p.date >= from);
   const ok = days.length >= 10 && inWin.length >= 4 && tr[0] && tr[0].date <= isoOffset(from, 7);
   if (!ok) return {ok:false, days:days.length, weighs:inWin.length};
@@ -1667,6 +1704,7 @@ function renderSleep() {
       <div class="field"><label>&nbsp;</label><button class="secondary wide" id="wSave" style="margin:0;height:52px">Save</button></div></div>
       ${S.weights.length > 1 ? chartSVG(weightTrend().slice(-30), true, num(weightTrend().at(-1).v, 1) + ' kg trend') + `<p class="note">The line is your smoothed trend; today’s scale reading was ${num(lastW.kg, 1)} kg. Weigh in 3+ times a week, same time of day, for a good trend.</p>` : lastW ? `<p class="note">Last: ${num(lastW.kg, 1)} kg on ${fmtDate(lastW.measured_on)}</p>` : '<p class="note">Weigh in 3+ times a week, same time of day, for a good trend.</p>'}
     </div>
+    <p class="group" style="margin-top:20px">Steps</p>${stepsCard()}
     <details class="notes"><summary>Links for iPhone Shortcuts</summary><p class="note">If you set up Sleep Focus or Shortcuts later, these open the app and log straight away:<br>${esc(location.origin + location.pathname)}?sleep=bed<br>${esc(location.origin + location.pathname)}?sleep=up</p></details>
   </div>`;
   $('#app').innerHTML = h; bindSync();
@@ -1711,13 +1749,13 @@ function sessionScores() {
   }
   return out;
 }
-const foodBetween = (a, b) => S.foodLog.filter(r => { const t = Date.parse(r.eaten_at); return t >= a && t < b; });
+const foodBetween = (a, b) => S.foodLog.filter(r => { const t = Date.parse(r.eaten_at); return t >= a && t < b && !skipped(dayOfTs(t)); });
 const nightBefore = d => S.sleep.find(s => s.wake_at && dayOfTs(s.wake_at) === d);
-const dayTotals = d => sumN(logOn(d));
+const dayTotals = d => sumN(logFor(d));
 // Amount in a time window. Needs food logged that day, so an unlogged day isn't read as zero.
 // Within a logged day, a food with no value counts as none (chicken has no caffeine listed).
 function windowTotal(day, rows, key) {
-  if (!logOn(day).length) return null;
+  if (!logFor(day).length) return null;
   return rows.reduce((sum, r) => { const v = Number(r.nutrients?.[key]); return sum + (Number.isFinite(v) ? v : 0); }, 0);
 }
 function factors() {
@@ -1730,11 +1768,11 @@ function factors() {
     {key:'tod', label:'Time of day you started', unit:'h', need:'sessions logged in the app (times are new)', fmt: v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`,
       x: s => s.start ? new Date(s.start).getHours() + new Date(s.start).getMinutes() / 60 : null},
     {key:'fat', label:'Fat eaten that day before training', unit:'g', need:'food logged on gym days',
-      x: s => { const r = s.start ? foodBetween(Date.parse(s.date + 'T00:00:00'), s.start) : logOn(s.date); return r.length && r.every(x => x.nutrients?.fat != null) ? sumN(r).fat || 0 : null; }},
+      x: s => { const r = s.start ? foodBetween(Date.parse(s.date + 'T00:00:00'), s.start) : logFor(s.date); return r.length && r.every(x => x.nutrients?.fat != null) ? sumN(r).fat || 0 : null; }},
     {key:'prot1', label:'Protein the day before', unit:'g', need:'food logged the day before a session',
-      x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).protein || 0 : null; }},
+      x: s => { const r = logFor(isoOffset(s.date, -1)); return r.length ? sumN(r).protein || 0 : null; }},
     {key:'kcal1', label:'Calories the day before', unit:'kcal', need:'food logged the day before a session',
-      x: s => { const r = logOn(isoOffset(s.date, -1)); return r.length ? sumN(r).kcal || 0 : null; }},
+      x: s => { const r = logFor(isoOffset(s.date, -1)); return r.length ? sumN(r).kcal || 0 : null; }},
     {key:'steps1', label:'Steps the day before', unit:'', need:'steps sent from the Health app', fmt: v => num(Math.round(v / 100) * 100),
       x: s => S.steps.find(x => x.day === isoOffset(s.date, -1))?.steps ?? null},
     {key:'sleep', label:'Sleep the night before', unit:'h', need:'sleep logged before gym days',
@@ -1778,7 +1816,7 @@ function renderInsights() {
   });
   // Caffeine after 2 pm against that night's sleep
   const cafPts = S.sleep.filter(s => s.wake_at).map(s => {
-    const d = dayOfTs(Date.parse(s.bed_at) - 6 * 3600000), rows = logOn(d); if (!rows.length) return null;
+    const d = dayOfTs(Date.parse(s.bed_at) - 6 * 3600000), rows = logFor(d); if (!rows.length) return null;
     const after = rows.filter(r => new Date(r.eaten_at).getHours() >= 14);
     return {x: windowTotal(d, after, 'caffeine_mg'), y: (Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000};
   }).filter(Boolean);
@@ -1812,13 +1850,14 @@ function renderInsights() {
   const feelCard = `<div class="card chartcard icard"><p class="metric">How sessions felt (1–5)</p>${felt.length ? `<div class="bigval">${num(felt.reduce((a, x) => a + x.feel, 0) / felt.length, 1)} average</div><div class="delta">${felt.length} rated session${felt.length > 1 ? 's' : ''}</div>
     ${split(fx.sleep, 'Sleep', v => num(v, 1) + 'h')}${split(fx.carbs4, 'Carbs before', v => num(v) + ' g')}${split(fx.caf3, 'Caffeine before', v => num(v) + ' mg')}${split(fx.tod, 'Start time', v => `${Math.floor(v)}:${String(Math.round(v % 1 * 60)).padStart(2, '0')}`)}` : '<p class="note">Tap 1 to 5 next to “Feeling” on the Gym tab during a session. It then gets compared with sleep, carbs, caffeine and time of day here.</p>'}</div>`;
   // Caffeine still in you at bedtime vs that night's sleep
-  const bedPts = S.sleep.filter(s => s.wake_at && logOn(dayOfTs(Date.parse(s.bed_at) - 6 * 3600000)).length).map(s => ({x:cafAt(Date.parse(s.bed_at)), y:(Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000}));
+  const bedPts = S.sleep.filter(s => s.wake_at && logFor(dayOfTs(Date.parse(s.bed_at) - 6 * 3600000)).length).map(s => ({x:cafAt(Date.parse(s.bed_at)), y:(Date.parse(s.wake_at) - Date.parse(s.bed_at)) / 3600000}));
   const bs = stats(bedPts);
   const bedCafCard = `<div class="card chartcard icard"><p class="metric">Caffeine left at bedtime vs sleep</p>${bedPts.length < 2 ? '<p class="note">Needs food and sleep logged on the same days.</p>' : scatterSVG(bedPts, v => `${Math.round(v)} mg`, v => `${v.toFixed(1)}h`) + `<p class="delta">At or above ${Math.round(bs.med)} mg: ${bs.hi?.toFixed(1)}h (${bs.nh}) · below: ${bs.lo != null ? bs.lo.toFixed(1) + 'h' : '–'} (${bs.nl})</p><p class="note">Estimated with a 5-hour half-life, the usual average. r = ${bs.r.toFixed(2)} from ${bs.n} nights.</p>`}</div>`;
   $('#app').innerHTML = `<div class="wrap">${head('Insights', 'How food, sleep, caffeine and timing line up with your sessions')}
     <div class="card chartcard"><p class="metric">Session score</p>${trend.length ? `<div class="bigval">${pctTxt(trend.at(-1).v)}</div><div class="delta">Last session vs each exercise’s previous 3</div>${trend.length > 1 ? chartSVG(trend, true, pctTxt(trend.at(-1).v)) : ''}` : '<div class="empty">Needs a few sessions per exercise.</div>'}
       <p class="note">Each exercise’s best set against its own average of the 3 sessions before, averaged across the session. Above 0 means a better than usual day.</p></div>
     ${visitsCard}${pbCard}${stallCard}
+    <p class="group" style="margin-top:20px">Everything together</p>${allTogetherCard()}${bestWorstCard()}
     <p class="group" style="margin-top:20px">Body</p>${bodyCard}${stepsCard()}
     <p class="group" style="margin-top:20px">What lines up with better sessions</p>${feelCard}<p class="note">Sessions only count when food was logged that day. Nothing eaten in the window counts as 0, so fasted sessions show up too.</p>${cards.join('')}
     <p class="group" style="margin-top:20px">Sleep</p>${bedCafCard}${cafCard}
@@ -1839,10 +1878,49 @@ function stepsCard() {
   const bars = v.map((x, k) => `<g>${x != null ? `<rect x="${6 + k * 23}" y="${96 - x / mx * 80}" width="16" height="${x / mx * 80}" rx="3" fill="${k === 13 ? '#4F7CF7' : '#3B4A7A'}"/>` : `<rect x="${6 + k * 23}" y="94" width="16" height="2" rx="1" fill="#2A2F3A"/>`}${k % 4 === 1 || k === 13 ? `<text class="ax" x="${14 + k * 23}" y="112" text-anchor="middle">${fmtDate(days[k])}</text>` : ''}</g>`).join('');
   return `<div class="card chartcard icard"><p class="metric">Steps</p><div class="bigval">${num(Math.round(avg / 100) * 100)} a day</div><div class="delta">Average of ${have.length} day${have.length > 1 ? 's' : ''} in the last 2 weeks</div><svg viewBox="0 0 330 116" width="100%">${bars}</svg><p class="note">Busy step days raise what you burn, so the maintenance estimate above already reflects them.</p></div>`;
 }
+// One view of everything: a row per measure, a column per day, darker = higher (each row against your own range).
+function dayRow(d, SS) {
+  const n = S.sleep.find(x => x.wake_at && dayOfTs(x.wake_at) === d), f = logFor(d), t = sumN(f);
+  const sc = SS.find(x => x.date === d);
+  return {sleep: n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / 3600000 : null, kcal: f.length ? t.kcal || 0 : null, protein: f.length ? t.protein || 0 : null,
+    steps: S.steps.find(x => x.day === d)?.steps ?? null, gym: sc ? (sc.score ?? 0) : null, gymDone: !!sc};
+}
+function allTogetherCard() {
+  const N = 21, days = Array.from({length:N}, (_, k) => isoOffset(todayISO(), k - N + 1)), SS = sessionScores(), rows = days.map(d => dayRow(d, SS));
+  const R = [['sleep','Sleep','#8B7CF6', v => hrs(v * 3600000)], ['kcal','Calories','#F59E0B', v => num(v)], ['protein','Protein','#22C55E', v => num(v) + 'g'], ['steps','Steps','#38BDF8', v => num(Math.round(v / 100) * 100)], ['gym','Gym','', v => (v >= 0 ? '+' : '') + num(v, 1) + '%']];
+  const LW = 62, cw = (336 - LW) / N, rh = 24;
+  let g = '';
+  R.forEach(([k, label, col], ri) => {
+    const vals = rows.map(r => r[k]).filter(v => v != null), lo = Math.min(...vals), hi = Math.max(...vals);
+    g += `<text class="ax" x="0" y="${ri * rh + 15}" style="font-size:11px">${label}</text>`;
+    rows.forEach((r, ci) => { const x = LW + ci * cw, y = ri * rh + 3, v = r[k];
+      if (k === 'gym') { g += r.gymDone ? `<circle cx="${x + cw / 2}" cy="${y + 9}" r="${Math.max(3, Math.min(8, 4 + Math.abs(v) / 2))}" fill="${v >= 0 ? '#22C55E' : '#F43F5E'}"/>` : ''; return; }
+      if (v == null) { g += `<rect x="${x + 1}" y="${y}" width="${cw - 2}" height="18" rx="3" fill="#24262C"/>`; return; }
+      const a = hi > lo ? 0.2 + 0.8 * (v - lo) / (hi - lo) : 0.6; g += `<rect x="${x + 1}" y="${y}" width="${cw - 2}" height="18" rx="3" fill="${col}" fill-opacity="${a.toFixed(2)}"/>`; });
+  });
+  days.forEach((d, ci) => { if ((N - 1 - ci) % 5 === 0) g += `<text class="ax" x="${ci === N - 1 ? 336 : LW + ci * cw + cw / 2}" y="${R.length * rh + 14}" text-anchor="${ci === N - 1 ? 'end' : 'middle'}">${fmtDate(d)}</text>`; });
+  return `<div class="card chartcard icard"><p class="metric">Last 3 weeks, day by day</p><svg viewBox="0 0 336 ${R.length * rh + 20}" width="100%" style="margin-top:8px">${g}</svg>
+    <p class="note">Each row is one measure, each column one day. Darker means higher for you. Grey means not logged. Gym dots: green is a better session than your recent ones, red worse, and bigger means a bigger change. Look down a column at a big red or green dot to see the day around it.</p></div>`;
+}
+// What your better sessions had in common: averages for your better half vs worse half of sessions.
+function bestWorstCard() {
+  const fx = Object.fromEntries(factors().map(f => [f.key, f])), ss = sessionScores().filter(x => x.score != null);
+  if (ss.length < 4) return `<div class="card chartcard icard"><p class="metric">Your best sessions vs your worst</p><p class="note">Needs at least 4 scored sessions. You have ${ss.length}.</p></div>`;
+  const sorted = [...ss].sort((a, b) => b.score - a.score), half = Math.floor(sorted.length / 2), best = sorted.slice(0, half), worst = sorted.slice(-half);
+  const M = [['sleep','Sleep the night before', v => hrs(v * 3600000)], ['kcal1','Calories the day before', v => num(v)], ['prot1','Protein the day before', v => num(v) + ' g'], ['steps1','Steps the day before', v => num(Math.round(v / 100) * 100)], ['carbs4','Carbs 4 h before', v => num(v) + ' g'], ['tod','Start time', fx.tod.fmt]];
+  const avg = (list, f) => { const v = list.map(f.x).filter(x => x != null && isFinite(x)); return v.length ? {v: v.reduce((a, b) => a + b, 0) / v.length, n: v.length} : null; };
+  const lines = M.map(([k, label, fmt]) => { const a = avg(best, fx[k]), b = avg(worst, fx[k]); if (!a || !b) return '';
+    const mx = Math.max(a.v, b.v) || 1;
+    return `<div style="margin-top:10px"><div style="font-size:13px;color:var(--text2)">${label}</div>
+      <div class="bw"><span class="bl">Best</span><span class="bt"><span style="width:${a.v / mx * 100}%;background:#22C55E"></span></span><b>${fmt(a.v)}</b></div>
+      <div class="bw"><span class="bl">Worst</span><span class="bt"><span style="width:${b.v / mx * 100}%;background:#F43F5E"></span></span><b>${fmt(b.v)}</b></div></div>`; }).join('');
+  return `<div class="card chartcard icard"><p class="metric">Your best sessions vs your worst</p><div class="delta">Best ${half} vs worst ${half} of ${ss.length} sessions, by strength score</div>
+    ${lines || '<p class="note">Not enough food, sleep or step data on session days yet.</p>'}<p class="note">Where the green and red bars differ a lot, that measure tends to go with better sessions. With few sessions, treat it as a hint.</p></div>`;
+}
 // Everything in one JSON file, plus the sets as CSV, for keeping or handing to another tool.
 async function exportData() {
   const stamp = todayISO();
-  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, sleep:S.sleep, body_weight:S.weights, daily_steps:S.steps};
+  const data = {exported:new Date().toISOString(), sets:allSets(), session_feel:S.feel, exercises:S.exercises, templates:S.templates, foods:S.foods, food_log:S.foodLog, food_skip_days:S.skipDays, sleep:S.sleep, body_weight:S.weights, daily_steps:S.steps};
   const cols = ['workout_date','session_label','exercise','set_number','load_text','load_unit','reps','logged_at'];
   const csv = [cols.join(','), ...allSets().map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
   const files = [new File([JSON.stringify(data, null, 1)], `my-data-${stamp}.json`, {type:'application/json'}), new File([csv], `sets-${stamp}.csv`, {type:'text/csv'})];
