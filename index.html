@@ -1276,7 +1276,7 @@ async function fetchMore() {
     sb.from('body_weight').select('*').order('measured_on'),
     sb.from('daily_steps').select('day,steps').order('day'),
     sb.from('food_skip_days').select('day,note').order('day'),
-    sb.from('work_log').select('day,overall,focus,energy,calm,output,note').order('day'),
+    sb.from('work_log').select('day,overall,focus,energy,calm,output,note,is_workday').order('day'),
   ]);
   const err = f.error || l.error || sl.error || w.error || st.error || sk.error || wk.error;
   if (err) throw err;
@@ -1714,44 +1714,61 @@ function maintenance() {
   return {ok:true, intake, rateWk: perDay * 7, maint: intake - perDay * 7700, days:days.length};
 }
 // ---------- work ----------
-const WORK_Q = [['overall','How good was the day?'],['focus','How locked in were you? (easy to focus)'],['energy','Energy'],['calm','Calm (10 = no stress)'],['output','Got done what mattered?']];
+// Every day can be rated. On a work day the questions are about work; on a day off, about the day itself.
+const WORK_Q = {
+  work: [['overall','How good was the day?'],['focus','How locked in were you? (easy to focus)'],['energy','Energy'],['calm','Calm (10 = no stress)'],['output','Got done what mattered at work?']],
+  off:  [['overall','How good was the day?'],['focus','How focused were you on what you were doing?'],['energy','Energy'],['calm','Calm (10 = no stress)'],['output','Did what you wanted with the day?']],
+};
 const workOn = d => S.work.find(x => x.day === d);
-const workEndMins = d => new Date(d + 'T12:00:00').getDay() === 5 ? 13 * 60 : 16 * 60;
-// Workdays (Mon–Fri) up to today that are over and not yet rated, newest first.
-function unratedWorkdays(n = 7) {
+const dayIsWork = d => workOn(d)?.is_workday ?? isWorkday(d);
+// When a day counts as over and can be prompted: after work on work days (16:00, Fri 13:00), 18:00 on days off.
+const dayEndMins = d => isWorkday(d) ? (new Date(d + 'T12:00:00').getDay() === 5 ? 13 * 60 : 16 * 60) : 18 * 60;
+// Days in the last week that are over and not yet rated, newest first.
+function unratedDays(n = 7) {
   const out = [], now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
-  for (let k = 0; k < n; k++) { const d = isoOffset(todayISO(), -k); if (!isWorkday(d) || workOn(d)?.overall) continue; if (k === 0 && mins < workEndMins(d)) continue; out.push(d); }
+  // Only nag from the first day you rated (or just today/yesterday before then).
+  const first = S.work.filter(x => x.overall).map(x => x.day).sort()[0] || isoOffset(todayISO(), -1);
+  for (let k = 0; k < n; k++) { const d = isoOffset(todayISO(), -k); if (d < first) break; if (workOn(d)?.overall) continue; if (k === 0 && mins < dayEndMins(d)) continue; out.push(d); }
   return out;
 }
 function renderWork() {
-  const day = S.workDay || (unratedWorkdays()[0] ?? todayISO()), r = workOn(day) || {}, draft = S.workDraft?.day === day ? S.workDraft : {day, ...r};
+  const day = S.workDay || (unratedDays()[0] ?? todayISO()), r = workOn(day) || {};
+  const draft = S.workDraft?.day === day ? S.workDraft : {day, ...r, is_workday: r.is_workday ?? isWorkday(day)};
   S.workDraft = draft;
+  const Q = WORK_Q[draft.is_workday ? 'work' : 'off'];
   const scale = (k, label) => `<div class="wq"><div class="wql"><span>${label}</span><b>${draft[k] ?? '–'}</b></div><div class="w10">${Array.from({length:10}, (_, i) => `<button data-wk="${k}" data-v="${i + 1}" class="${draft[k] === i + 1 ? 'on' : ''}${draft[k] && i + 1 <= draft[k] ? ' fill' : ''}" aria-label="${label} ${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
   const days = Array.from({length:28}, (_, k) => isoOffset(todayISO(), k - 27));
   const items = days.filter(d => workOn(d)?.overall).map(d => ({day:d, v:workOn(d).overall}));
-  const focusItems = days.filter(d => workOn(d)?.focus).map(d => ({day:d, v:workOn(d).focus}));
-  const un = unratedWorkdays();
+  const focusItems = days.filter(d => workOn(d)?.focus && dayIsWork(d)).map(d => ({day:d, v:workOn(d).focus}));
+  const un = unratedDays();
   $('#app').innerHTML = `<div class="wrap">${head('Work', `<span class="daynav"><button id="wPrev" aria-label="Earlier day">‹</button>${day === todayISO() ? 'Today' : fmtDay(day)}<button id="wNext" ${day >= todayISO() ? 'disabled' : ''} aria-label="Later day">›</button></span>`)}
     ${un.length > 1 || (un.length === 1 && un[0] !== day) ? `<p class="note" style="margin:0 0 10px">Not rated yet: ${un.map(d => `<button class="link" data-wday="${d}">${fmtDate(d)}</button>`).join(', ')}</p>` : ''}
-    <div class="card chartcard">${!isWorkday(day) ? '<p class="note" style="margin:0 0 8px">Weekend day: rate it only if you worked.</p>' : ''}
-      ${WORK_Q.map(([k, l]) => scale(k, l)).join('')}
-      <div class="field" style="margin-top:12px"><label for="wNote">Note (optional)</label><input id="wNote" autocomplete="off" value="${esc(draft.note || '')}" placeholder="e.g. stocktake day, meetings all afternoon"></div>
+    <div class="card chartcard">
+      <label class="tickrow" style="border-bottom:1px solid var(--line);padding-top:0"><input type="checkbox" id="wIsWork" ${draft.is_workday ? 'checked' : ''}><div class="grow"><div>Work day</div><div class="meta">${draft.is_workday ? 'Questions are about work' : 'Day off: questions are about your day'}</div></div></label>
+      ${Q.map(([k, l]) => scale(k, l)).join('')}
+      <div class="field" style="margin-top:12px"><label for="wNote">Note (optional)</label><input id="wNote" autocomplete="off" value="${esc(draft.note || '')}" placeholder="${draft.is_workday ? 'e.g. stocktake day, meetings all afternoon' : 'e.g. long walk, family dinner'}"></div>
       <button class="primary" id="wSave" style="margin-top:12px" ${draft.overall ? '' : 'disabled'}>${r.overall ? 'Update' : 'Save'} ${day === todayISO() ? 'today' : fmtDate(day)}</button>
     </div>
     <p class="group" style="margin-top:20px">Last 4 weeks</p>
-    <div class="card chartcard"><p class="metric">How good the day was</p>${dayBars(items, v => num(v, 1) + '/10', `over ${items.length} day${items.length === 1 ? '' : 's'}`)}</div>
-    <div class="card chartcard" style="margin-top:12px"><p class="metric">Focus</p>${dayBars(focusItems, v => num(v, 1) + '/10', '')}</div>
-    <p class="note" style="margin-top:12px">To get prompted after each workday, set up an iPhone Shortcut automation (Mon–Thu 16:15, Fri 13:15) that opens this app with <b>?work=rate</b> on the end of its address. See Insights for what powers your best workdays.</p></div>`;
+    <div class="card chartcard"><p class="metric">How good the day was (all days)</p>${dayBars(items, v => num(v, 1) + '/10', `over ${items.length} day${items.length === 1 ? '' : 's'}`)}</div>
+    <div class="card chartcard" style="margin-top:12px"><p class="metric">Focus at work</p>${dayBars(focusItems, v => num(v, 1) + '/10', '')}</div>
+    <p class="note" style="margin-top:12px">Insights compares work outcomes using work days only.</p></div>`;
   bindSync();
   $('#wPrev').onclick = () => { S.workDay = isoOffset(day, -1); S.workDraft = null; render(); };
   $('#wNext').onclick = () => { const n = isoOffset(day, 1); S.workDay = n > todayISO() ? null : n; S.workDraft = null; render(); };
   document.querySelectorAll('[data-wday]').forEach(b => b.onclick = () => { S.workDay = b.dataset.wday; S.workDraft = null; render(); });
+  $('#wIsWork').onchange = e => { draft.note = $('#wNote').value; draft.is_workday = e.target.checked; render(); };
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => { draft.note = $('#wNote').value; draft[b.dataset.wk] = Number(b.dataset.v); render(); });
   $('#wSave').onclick = () => {
-    const row = {day, note:$('#wNote').value.trim() || null}; for (const [k] of WORK_Q) row[k] = draft[k] ?? null;
+    const row = {day, note:$('#wNote').value.trim() || null, is_workday:!!draft.is_workday}; for (const [k] of WORK_Q.work) row[k] = draft[k] ?? null;
     S.work = S.work.filter(x => x.day !== day); S.work.push(row); S.work.sort((a, b) => a.day.localeCompare(b.day));
     queue('work_log', 'upsert', row); S.workDraft = null; S.workDay = null; save(); render(); toast(`Saved ${fmtDay(day)}: ${row.overall}/10`);
   };
+}
+function saveSteps(day, n) {
+  const row = {day, steps:Math.round(n)};
+  S.steps = S.steps.filter(x => x.day !== day); S.steps.push(row); S.steps.sort((a, b) => a.day.localeCompare(b.day));
+  queue('daily_steps', 'upsert', row);
 }
 function renderSleep() {
   const open = openSleep(), nights = [...S.sleep].filter(s => s.wake_at).sort((a, b) => b.bed_at.localeCompare(a.bed_at)).slice(0, 14);
@@ -1775,9 +1792,19 @@ function renderSleep() {
       ${S.weights.length > 1 ? chartSVG(weightTrend().slice(-30), true, num(weightTrend().at(-1).v, 1) + ' kg trend') + `<p class="note">The line is your smoothed trend; today’s scale reading was ${num(lastW.kg, 1)} kg. Weigh in 3+ times a week, same time of day, for a good trend.</p>` : lastW ? `<p class="note">Last: ${num(lastW.kg, 1)} kg on ${fmtDate(lastW.measured_on)}</p>` : '<p class="note">Weigh in 3+ times a week, same time of day, for a good trend.</p>'}
     </div>
     <p class="group" style="margin-top:20px">Steps</p>${stepsCard()}
+    <div class="card chartcard" style="margin-top:12px"><p class="metric">Type in steps</p>
+      <div class="inputs" style="margin-top:8px"><div class="field"><label for="stDay">Day</label><input id="stDay" type="date" value="${isoOffset(todayISO(), -1)}" max="${todayISO()}"></div><div class="field"><label for="stN">Steps</label><input id="stN" inputmode="numeric" autocomplete="off" placeholder="e.g. 8400"></div></div>
+      <button class="secondary wide" id="stSave" style="margin-top:10px">Save steps</button>
+      <p class="note">Overwrites that day’s steps if the Shortcut already sent some.</p></div>
     <details class="notes"><summary>Links for iPhone Shortcuts</summary><p class="note">If you set up Sleep Focus or Shortcuts later, these open the app and log straight away:<br>${esc(location.origin + location.pathname)}?sleep=bed<br>${esc(location.origin + location.pathname)}?sleep=up</p></details>
   </div>`;
   $('#app').innerHTML = h; bindSync();
+  $('#stSave')?.addEventListener('click', () => {
+    const d = $('#stDay').value, n = Number(String($('#stN').value).replace(/[^0-9.]/g, ''));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > todayISO()) return toast('Pick a day');
+    if (!n && n !== 0 || !$('#stN').value.trim()) return $('#stN').focus();
+    saveSteps(d, n); render(); toast(`Saved ${num(Math.round(n))} steps for ${fmtDay(d)}`);
+  });
   $('#sBed')?.addEventListener('click', () => sleepTap('bed'));
   $('#sUp')?.addEventListener('click', () => sleepTap('up'));
   $('#wSave').onclick = () => {
@@ -1953,7 +1980,7 @@ function stepsCard() {
 // A result shows only with at least IMPACT_MIN on each side; until then it says how many more are needed.
 const IMPACT_MIN = 5;
 function impactTiles() {
-  const H = 3600000, ss = sessionScores().filter(x => x.score != null), wd = S.work.filter(x => x.overall).map(x => ({date:x.day, y:x.overall}));
+  const H = 3600000, ss = sessionScores().filter(x => x.score != null), wd = S.work.filter(x => x.overall && dayIsWork(x.day)).map(x => ({date:x.day, y:x.overall}));
   const sleepH = d => { const n = nightBefore(d); return n ? (Date.parse(n.wake_at) - Date.parse(n.bed_at)) / H : null; };
   const stepsY = d => S.steps.find(x => x.day === isoOffset(d, -1))?.steps ?? null;
   const kcalY = d => { const r = logFor(isoOffset(d, -1)); return r.length ? sumN(r).kcal || 0 : null; };
@@ -2118,9 +2145,9 @@ function isleState() {
   const sleep = !recent ? (open ? 'good' : 'low') : h >= 7 ? 'good' : h >= 6 ? 'meh' : 'low';
   const sleepLn = open ? `In bed since <b>${hhmm(open.bed_at)}</b>` : recent ? `Last night <b>${hrs(h * 3600000)}</b>` : 'No sleep logged lately';
   // work: rated after each workday
-  const un = unratedWorkdays(), lastW = [...S.work].filter(x => x.overall).sort((a, b) => b.day.localeCompare(a.day))[0];
+  const un = unratedDays(), lastW = [...S.work].filter(x => x.overall).sort((a, b) => b.day.localeCompare(a.day))[0];
   const work = un.length >= 2 ? 'low' : un.length === 1 ? 'meh' : lastW && lastW.overall <= 4 ? 'meh' : 'good';
-  const workLn = un.length ? `<b>Rate ${un[0] === today ? 'today' : fmtDate(un[0])}</b>${un.length > 1 ? ` · ${un.length} days to rate` : ''}` : lastW ? `Last: <b>${lastW.overall}/10</b> · focus ${lastW.focus ?? '–'}/10` : 'Rate your workday after work';
+  const workLn = un.length ? `<b>Rate ${un[0] === today ? 'today' : fmtDate(un[0])}</b>${un.length > 1 ? ` · ${un.length} days to rate` : ''}` : lastW ? `Last: <b>${lastW.overall}/10</b> · focus ${lastW.focus ?? '–'}/10` : 'Rate your day each evening';
   // insights: the other islands combined
   const all = [gym, food, sleep, work], lows = all.filter(x => x === 'low').length;
   const insights = lows >= 2 ? 'low' : all.every(x => x === 'good') ? 'good' : 'meh';
