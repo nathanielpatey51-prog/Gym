@@ -1,4 +1,4 @@
-const CACHE = 'gym-v23';
+const CACHE = 'gym-v24';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

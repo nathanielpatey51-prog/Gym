@@ -188,6 +188,9 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 .sheet.food .inputs .field{margin-bottom:0}
 .sheet input[type=time],.sheet input[type=datetime-local]{width:100%;height:44px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text);padding:0 10px;font-size:16px}
 .chip.pb{background:rgba(245,158,11,.18);color:#FCD34D}
+.setstep{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:12px;color:var(--muted)}.setstep span{flex:1}
+.setstep button{width:30px;height:28px;border-radius:6px;background:var(--raised);color:var(--text);font-size:16px}.setstep button:disabled{opacity:.35}
+.setstep b{min-width:18px;text-align:center;color:var(--text);font-variant-numeric:tabular-nums}
 .pbtag{font-size:11px;font-weight:600;color:#FCD34D;background:rgba(245,158,11,.16);border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle}
 .stall{margin-top:10px;padding:10px 12px;border-radius:var(--r-sm);background:rgba(244,114,182,.10);color:#F9C5DE;font-size:13px}
 .feel{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--muted)}
@@ -423,7 +426,8 @@ function plan() {
   let next = null;
   if (S.focus?.date === t) next = items.find(i => i.name === S.focus.name) || null;
   if (!next) next = items.find(i => !i.done && !i.skipped) || null;
-  return {label, items, next};
+  if (d.finished) next = null;
+  return {label, items, next, finished: !!d.finished};
 }
 
 // ---------- rendering ----------
@@ -483,6 +487,7 @@ function bigCard(i) {
   const note = exInfo(i.name)?.notes;
   return `<div class="card next" id="nextCard">
     <div class="toprow"><span class="eyebrow">Up next · ${setTxt}</span><button class="link" data-open="${esc(i.name)}">Progress</button></div>
+    <div class="setstep"><span>Sets this session</span><button id="setsMinus" aria-label="One set fewer" ${i.planned <= 1 ? 'disabled' : ''}>−</button><b>${i.planned}</b><button id="setsPlus" aria-label="One set more">+</button></div>
     <h2>${esc(i.name)}</h2>
     <p class="last">${i.prev ? `Last time ${esc(fmtSets(i.prev.sets))} · ${fmtDate(i.prev.date)}` : 'First time logging this'}</p>
     ${note ? `<p class="noteline">Note: ${esc(note)}</p>` : ''}
@@ -516,7 +521,7 @@ function smallCard(i) {
 }
 
 function renderGym() {
-  const t = todayISO(), {label, items, next} = plan();
+  const t = todayISO(), {label, items, next, finished} = plan();
   currentNext = next;
   const done = items.filter(i => i.done).length;
   const active = items.filter(i => !i.skipped).length;
@@ -530,7 +535,8 @@ function renderGym() {
     </div><div class="headright"><button class="status" id="sync">${statusHTML()}</button><button class="secondary small" id="musclesBtn">Muscles</button></div></header><div class="list">`;
   if (!items.length) h += `<div class="empty">No exercises saved for session ${esc(label)} yet.</div>`;
   for (const i of items) h += i === next ? bigCard(i) : smallCard(i);
-  if (items.length && !next) h += `<div class="empty">Session done. Tap any exercise to add an extra set.</div>`;
+  if (items.length && !next) h += finished ? `<div class="empty">Session finished early. <button class="link" id="reopenBtn">Reopen session</button> to add more.</div>` : `<div class="empty">Session done. Tap any exercise to add an extra set.</div>`;
+  if (next && items.some(i => i.today.length)) h += `<button class="addbtn" id="finishBtn">Finish session</button>`;
   h += `<button class="addbtn" id="addBtn">+ Add an exercise</button></div></div>`;
   $('#app').innerHTML = h;
   bind();
@@ -549,6 +555,20 @@ function bind() {
   $('#sync').onclick = () => { if (!session) return showAuth(); refreshAll(); };
   $('#musclesBtn').onclick = () => openMuscles();
   $('#addBtn').onclick = () => openPicker('add');
+  $('#finishBtn')?.addEventListener('click', () => {
+    const left = plan().items.filter(x => !x.done && !x.skipped);
+    modal('Finish session?', `${left.length} exercise${left.length === 1 ? '' : 's'} not done will be marked as skipped. You can reopen it later.`, 'Keep going', 'Finish', () =>
+      changeDay(d => { d.finished = true; d.finishSkipped = left.map(x => x.name).filter(n => !d.skipped.includes(n)); d.skipped.push(...d.finishSkipped); for (const x of left) if (!d.order.includes(x.name)) d.order.push(x.name); S.focus = null; stopTimer(); }, 'Session finished'));
+  });
+  $('#reopenBtn')?.addEventListener('click', () => changeDay(d => { d.skipped = d.skipped.filter(n => !(d.finishSkipped || []).includes(n)); d.finished = false; d.finishSkipped = []; }, 'Session reopened'));
+  const adjSets = delta => {
+    const i = currentNext; if (!i) return;
+    const n = Math.max(1, i.planned + delta), lbl = getDay().label;
+    S.setTargets[targetKey(lbl, i.name)] = n; save(); render();
+    toast(`${i.name}: ${n} set${n === 1 ? '' : 's'} in session ${lbl} from now on`);
+  };
+  $('#setsMinus')?.addEventListener('click', () => adjSets(-1));
+  $('#setsPlus')?.addEventListener('click', () => adjSets(1));
   document.querySelectorAll('[data-feel]').forEach(b => b.onclick = () => {
     const t = todayISO(), n = Number(b.dataset.feel);
     S.feel[t] = S.feel[t] === n ? null : n; if (!S.feelQ.includes(t)) S.feelQ.push(t); save(); render(); sync();
