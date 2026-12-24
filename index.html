@@ -510,7 +510,8 @@ function smallCard(i) {
   const right = i.done ? '<span class="tick"><span class="dot ok"></span>Done</span>'
     : i.skipped ? '<span class="tick">Skipped</span>'
     : i.today.length ? `<span class="tick">${i.today.length} of ${i.planned}</span>` : '';
-  return `<button class="card small ${i.done || i.skipped ? 'done' : ''}" data-open="${esc(i.name)}">
+  // Not done yet: tapping makes it the one you're doing now. Done: tapping opens its progress.
+  return `<button class="card small ${i.done || i.skipped ? 'done' : ''}" ${i.done ? `data-open="${esc(i.name)}"` : `data-pick="${esc(i.name)}"`}>
     <div class="grow"><div class="name">${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>${right}</button>`;
 }
 
@@ -541,6 +542,10 @@ function bind() {
   });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); openDetail(b.dataset.open); });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = e => { e.stopPropagation(); confirmDelete(b.dataset.del); });
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+    const name = b.dataset.pick;
+    changeDay(d => { if (!d.order.includes(name)) d.order.push(name); moveToNext(d, name); S.focus = null; }, `Doing ${name} now`);
+  });
   $('#sync').onclick = () => { if (!session) return showAuth(); refreshAll(); };
   $('#musclesBtn').onclick = () => openMuscles();
   $('#addBtn').onclick = () => openPicker('add');
@@ -575,15 +580,15 @@ function bind() {
 function doLater(i) {
   if (!i) return;
   const {items} = plan();
-  const after = items.slice(items.findIndex(x => x.name === i.name) + 1).find(x => !x.done && !x.skipped);
-  if (!after) return toast('Nothing left to do first. This is the last one.');
+  const left = items.filter(x => x.name !== i.name && !x.done && !x.skipped);
+  if (!left.length) return toast('Nothing left to do first. This is the last one.');
+  // Move it behind everything still to do, so you loop back to it at the end.
   changeDay(d => {
     if (S.focus?.name === i.name) S.focus = null;
-    if (!d.order.includes(i.name)) d.order.push(i.name);
     d.order = d.order.filter(n => n !== i.name);
-    if (!d.order.includes(after.name)) d.order.push(after.name);
-    d.order.splice(d.order.indexOf(after.name) + 1, 0, i.name);
-  }, `${i.name} moved to after ${after.name}`);
+    for (const x of left) if (!d.order.includes(x.name)) d.order.push(x.name);
+    d.order.push(i.name);
+  }, `${i.name} moved to the end. You'll loop back to it`);
 }
 
 function moveToNext(d, name) {
