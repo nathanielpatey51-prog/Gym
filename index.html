@@ -319,11 +319,15 @@ function stepUp(set, info) {
 
 const fmtMins = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`; };
 function timingTxt(t) {
-  const times = allSets().filter(s => s.workout_date === t && s.logged_at).map(s => Date.parse(s.logged_at)).sort((a, b) => a - b);
-  if (times.length < 2) return '';
-  const rests = times.slice(1).map((x, k) => x - times[k]);
-  const avg = rests.reduce((a, b) => a + b, 0) / rests.length;
-  return ` · ${fmtMins(times.at(-1) - times[0])} · rest avg ${fmtClock(avg)}`;
+  const sets = allSets().filter(s => s.workout_date === t && s.logged_at).map(s => ({n: s.exercise_name || s.exercise || s.exercise_id, at: Date.parse(s.logged_at)})).sort((a, b) => a.at - b.at);
+  if (sets.length < 2) return '';
+  const times = sets.map(x => x.at);
+  // Rest = gaps between sets of the SAME exercise only (gaps before a new exercise include warm-ups and moving machines).
+  // Middle value, ignoring gaps over 10 min (waiting for a machine) or under 20 s (sets logged together).
+  const rests = sets.slice(1).map((x, k) => x.n === sets[k].n ? x.at - sets[k].at : null)
+    .filter(g => g != null && g >= 20000 && g <= 600000).sort((a, b) => a - b);
+  const mid = rests.length ? (rests.length % 2 ? rests[(rests.length - 1) / 2] : (rests[rests.length / 2 - 1] + rests[rests.length / 2]) / 2) : null;
+  return ` · ${fmtMins(times.at(-1) - times[0])}${mid ? ` · typical rest ${fmtClock(mid)}` : ''}`;
 }
 
 function parseLoad(t) {
