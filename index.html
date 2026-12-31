@@ -538,7 +538,9 @@ function renderGym() {
     </div><div class="headright"><button class="status" id="sync">${statusHTML()}</button><button class="secondary small" id="musclesBtn">Muscles</button></div></header><div class="list">`;
   if (!items.length) h += `<div class="empty">No exercises saved for session ${esc(label)} yet.</div>`;
   for (const i of items) h += i === next ? bigCard(i) : smallCard(i);
-  if (items.length && !next) h += finished ? `<div class="empty">Session finished early. <button class="link" id="reopenBtn">Reopen session</button> to add more.</div>` : `<div class="empty">Session done. Tap any exercise to add an extra set.</div>`;
+  const dd = getDay(), canReopen = !finished && (dd.finishSkipped || []).some(n => dd.skipped.includes(n));
+  if (items.length && !next && canReopen) h += `<div class="empty">All done. <button class="link" id="reopenBtn">Reopen session</button> to bring back the rest, or tap an exercise to do just that one.</div>`;
+  else if (items.length && !next) h += finished ? `<div class="empty">Session finished early. <button class="link" id="reopenBtn">Reopen session</button> to add more.</div>` : `<div class="empty">Session done. Tap any exercise to add an extra set.</div>`;
   if (next && items.some(i => i.today.length)) h += `<button class="addbtn" id="finishBtn">Finish session</button>`;
   h += `<button class="addbtn" id="addBtn">+ Add an exercise</button></div></div>`;
   $('#app').innerHTML = h;
@@ -561,7 +563,7 @@ function bind() {
   $('#finishBtn')?.addEventListener('click', () => {
     const left = plan().items.filter(x => !x.done && !x.skipped);
     modal('Finish session?', `${left.length} exercise${left.length === 1 ? '' : 's'} not done will be marked as skipped. You can reopen it later.`, 'Keep going', 'Finish', () =>
-      changeDay(d => { d.finished = true; d.finishSkipped = left.map(x => x.name).filter(n => !d.skipped.includes(n)); d.skipped.push(...d.finishSkipped); for (const x of left) if (!d.order.includes(x.name)) d.order.push(x.name); S.focus = null; stopTimer(); }, 'Session finished'));
+      changeDay(d => { d.finished = true; const now = left.map(x => x.name).filter(n => !d.skipped.includes(n)); d.finishSkipped = [...(d.finishSkipped || []).filter(n => d.skipped.includes(n)), ...now]; d.skipped.push(...now); for (const x of left) if (!d.order.includes(x.name)) d.order.push(x.name); S.focus = null; stopTimer(); }, 'Session finished'));
   });
   $('#reopenBtn')?.addEventListener('click', () => changeDay(d => { d.skipped = d.skipped.filter(n => !(d.finishSkipped || []).includes(n)); d.finished = false; d.finishSkipped = []; }, 'Session reopened'));
   const adjSets = delta => {
@@ -578,7 +580,7 @@ function bind() {
   });
   const ro = $('#resetOrder');
   if (ro) ro.onclick = () => changeDay(d => {
-    const fresh = {order:[...(S.templates[d.label] || [])], skipped:[], swapped:{}};
+    const fresh = {order:[...(S.templates[d.label] || [])], skipped:[], swapped:{}, finished:false, finishSkipped:[]};
     Object.assign(d, fresh); S.focus = null;
   }, `Back to the usual ${getDay().label} order`);
   const li = $('#load'); if (li) li.oninput = () => ui.load = li.value;
@@ -620,6 +622,7 @@ function moveToNext(d, name) {
   const k = next ? d.order.indexOf(next.name) : -1;
   k >= 0 ? d.order.splice(k, 0, name) : d.order.push(name);
   d.skipped = d.skipped.filter(n => n !== name);
+  d.finished = false; // picking an exercise after Finish session carries on with just that one
 }
 
 function confirmSkip(i) {
@@ -1095,7 +1098,7 @@ function openDetail(name, list, dir = 0) {
   const dn = el.querySelector('#doNext');
   if (dn) dn.onclick = () => {
     el.remove();
-    if (item?.done) { S.focus = {date:t, name}; ui.forName = null; save(); render(); toast(`Extra set of ${name}`); return; }
+    if (item?.done) { if (S.day?.finished) S.day.finished = false; S.focus = {date:t, name}; ui.forName = null; save(); render(); toast(`Extra set of ${name}`); return; }
     changeDay(d => moveToNext(d, name), `${name} is up next`);
   };
 }
@@ -2209,7 +2212,8 @@ function handleLink() {
   if (p.get('work')) { S.tab = 'work'; S.workDay = null; }
   // From the iPhone Shortcut: ?steps=8423&day=2026-12-18 (day defaults to yesterday)
   const stp = Math.round(Number(String(p.get('steps') || '').replace(/[^0-9.]/g, '')));
-  if (p.has('steps') && Number.isFinite(stp)) {
+  if (p.has('steps') && !(stp > 0)) setTimeout(() => toast('No step count came through, so nothing was saved'), 400);
+  if (p.has('steps') && stp > 0) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(p.get('day') || '') ? p.get('day') : isoOffset(todayISO(), -1);
     const row = {day, steps:stp};
     S.steps = S.steps.filter(x => x.day !== day); S.steps.push(row); S.steps.sort((a, b) => a.day.localeCompare(b.day));
