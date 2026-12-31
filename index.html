@@ -275,7 +275,6 @@ body{padding-bottom:calc(env(safe-area-inset-bottom) + 150px)!important}
 <script type="module">
 const SB_URL = 'https://nbizlyxonkmrxenjtxkv.supabase.co';
 const SB_KEY = 'sb_publishable_jx5CL8c6DUCzUKHkNQv5FA_S0UvFgPX';
-const OWNER = 'nathanielpatey51@gmail.com';
 const REST_MS = 3 * 60 * 1000;
 const STORE = 'gym_v1';
 const MUSCLES = ['Upper chest','Chest','Front delts','Side delts','Rear delts','Traps','Upper back','Lats','Biceps','Triceps','Forearms','Abs','Glutes','Quads','Hamstrings','Calves'];
@@ -1990,10 +1989,12 @@ function renderInsights() {
     <p class="group" style="margin-top:20px">Sleep</p>${bedCafCard}${cafCard}
     <p class="note" style="margin:12px 0 0">Each dot is one session (or night). Correlation, not cause: a good day can have several reasons.</p>
     <button class="secondary wide" id="export" style="margin-top:20px">Export all my data</button>
+    <button class="secondary wide" id="chPw" style="margin-top:8px">Change password</button>
   </div>`;
   bindSync();
   document.querySelectorAll('#app [data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open, [b.dataset.open]));
   $('#export').onclick = exportData;
+  $('#chPw').onclick = showPassword;
 }
 
 // Steps from Apple Health (via Shortcut): last 14 days as bars, with the average.
@@ -2219,40 +2220,76 @@ function handleLink() {
 }
 
 // ---------- sign in ----------
+const MIN_PW = 12, OFFLINE_MSG = 'Can’t reach the sign-in service. Check your connection and reopen the app.';
 function showAuth(msg = '') {
-  $('#app').innerHTML = `<div class="auth">
-    <h1>Gym</h1><p class="sub" style="margin-bottom:24px">Enter your PIN</p>
-    <div class="field"><label for="pw">PIN</label><input id="pw" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" style="letter-spacing:.4em;font-size:24px;text-align:center"></div>
-    <div class="msg" id="amsg">${esc(msg)}</div>
-    <button class="primary" id="signin">Unlock</button>
-    <div class="row2"><button class="secondary" id="signup">Set up PIN</button>${S.history.length ? '<button class="secondary" id="skip">Use offline</button>' : ''}</div>
-  </div>`;
-  const say = m => $('#amsg').textContent = m;
-  const pinPw = p => `gym-pin-${p}-nat`;
-  const creds = () => {
-    const pin = $('#pw').value.trim();
-    return /^\d{4,8}$/.test(pin) ? {email:OWNER, password:pinPw(pin)} : null;
-  };
-  $('#pw').focus();
-  $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#signin').click(); };
-  $('#signin').onclick = async () => {
-    if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
-    const c = creds(); if (!c) return say('PIN is 4 to 8 digits.');
-    say('Unlocking');
-    const {data, error} = await sb.auth.signInWithPassword(c);
-    if (error) return say(/confirm/i.test(error.message) ? 'Account not confirmed yet. Tell Claude and it can confirm it.' : 'Wrong PIN, or no PIN set up yet.');
-    session = data.session; start();
-  };
-  $('#signup').onclick = async () => {
-    if (!sb) return say('Can’t reach the sign-in service. Check your connection and reopen the app.');
-    const c = creds(); if (!c) return say('Type a 4 to 8 digit PIN first, then tap Set up PIN.');
-    say('Setting up');
-    const {data, error} = await sb.auth.signUp(c);
-    if (error) return say(/rate limit/i.test(error.message) ? 'Too many tries for now. Wait a bit, or turn off email confirmation in Supabase.' : /registered/i.test(error.message) ? 'A PIN is already set up. Tap Unlock.' : error.message);
-    if (data.session) { session = data.session; return start(); }
-    say('PIN saved. Tell Claude so it can confirm your account, then tap Unlock.');
+  $('#app').innerHTML = `<form class="auth" id="authForm">
+    <h1>Gym</h1><p class="sub" style="margin-bottom:24px">Sign in</p>
+    <div class="field"><label for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password"></div>
+    <div class="msg" id="amsg" role="status">${esc(msg)}</div>
+    <button class="primary" id="signin" type="submit">Sign in</button>
+    ${S.history.length ? '<div class="row2"><button class="secondary" id="skip" type="button">Use offline</button></div>' : ''}
+  </form>`;
+  const say = m => { if ($('#amsg')) $('#amsg').textContent = m; };
+  $('#authForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!sb) return say(OFFLINE_MSG);
+    const email = $('#em').value.trim(), pw = $('#pw').value;
+    if (!email || !pw) return say('Enter your email and password.');
+    const btn = $('#signin'); btn.disabled = true; say('Signing in');
+    try {
+      // Until a password is set, the old PIN still works here. Once it is set, the PIN stops working.
+      const old = /^\d{4,8}$/.test(pw) ? `gym-pin-${pw}-nat` : pw;
+      const {data, error} = await sb.auth.signInWithPassword({email, password:old});
+      if (error) return say(error.code === 'invalid_credentials' || /invalid login/i.test(error.message) ? 'Wrong email or password.' : error.message);
+      session = data.session; start();
+    } catch { say(OFFLINE_MSG); }
+    finally { btn.disabled = false; }
   };
   $('#skip') && ($('#skip').onclick = () => start());
+}
+
+function showPassword() {
+  if (!sb || !session) return showAuth('Sign in first, then change your password.');
+  document.querySelector('.sheet')?.remove();
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.innerHTML = `<form class="auth" id="pwForm" style="margin-top:8vh">
+    <h1>Change password</h1><p class="sub" style="margin-bottom:24px">At least ${MIN_PW} characters. Save it in your Passwords app. Your other devices will need to sign in again.</p>
+    <div class="field"><label for="pEm">Email</label><input id="pEm" name="email" type="email" autocomplete="username" readonly value="${esc(session.user?.email || '')}"></div>
+    <div class="field"><label for="p1">New password</label><input id="p1" name="new-password" type="password" autocomplete="new-password" maxlength="72"></div>
+    <div class="field"><label for="p2">New password again</label><input id="p2" name="confirm-password" type="password" autocomplete="new-password" maxlength="72"></div>
+    <div class="field" id="pCodeBox" hidden><label for="pCode">Code from your email</label><input id="pCode" inputmode="numeric" autocomplete="one-time-code"></div>
+    <div class="msg" id="pMsg" role="status"></div>
+    <button class="primary" id="pSave" type="submit">Save password</button>
+    <div class="row2"><button class="secondary" id="pCancel" type="button">Cancel</button></div>
+  </form>`;
+  document.body.appendChild(el);
+  const q = s => el.querySelector(s), say = m => q('#pMsg').textContent = m;
+  q('#pCancel').onclick = () => el.remove();
+  q('#pwForm').onsubmit = async e => {
+    e.preventDefault();
+    const pw = q('#p1').value, code = q('#pCode').value.trim();
+    if (pw.length < MIN_PW) return say(`Use at least ${MIN_PW} characters.`);
+    if (/^\d+$/.test(pw)) return say('Use letters as well as numbers.');
+    if (pw !== q('#p2').value) return say('The two passwords don’t match.');
+    if (!q('#pCodeBox').hidden && !code) return say('Enter the code from your email.');
+    const btn = q('#pSave'); btn.disabled = true; say('Saving');
+    try {
+      const {error} = await sb.auth.updateUser(code ? {password:pw, nonce:code} : {password:pw});
+      if (error?.code === 'reauthentication_needed') {
+        const r = await sb.auth.reauthenticate();
+        if (r.error) return say(r.error.message);
+        q('#pCodeBox').hidden = false; q('#pCode').focus();
+        return say('We’ve emailed you a code. Enter it above, then save again.');
+      }
+      if (error) return say(error.message);
+      const out = await sb.auth.signOut({scope:'others'}).catch(x => ({error:x}));
+      el.remove();
+      toast(out?.error ? 'Password changed, but other devices may still be signed in' : 'Password changed');
+    } catch { say('Couldn’t reach the sign-in service, so I can’t tell if it saved. Check your connection and try again.'); }
+    finally { btn.disabled = false; }
+  };
 }
 
 // ---------- boot ----------
