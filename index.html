@@ -298,7 +298,18 @@ let S = Object.assign(
 );
 S.setTargets ??= {};
 delete S.extras; delete S.skips;
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { console.warn(e); } };
+// Everything stays in the database. If the phone's own storage fills up, keep less old history in its offline copy,
+// but never drop anything still waiting to be saved.
+const offlineCopy = days => {
+  const from = new Date(Date.now() - days * 86400000).toISOString(), day = from.slice(0, 10);
+  return {...S, history:S.history.filter(r => r.workout_date >= day), foodLog:S.foodLog.filter(r => r.eaten_at >= from), sleep:S.sleep.filter(r => r.bed_at >= from)};
+};
+const save = () => {
+  for (const days of [0, 180, 60, 14]) {
+    try { localStorage.setItem(STORE, JSON.stringify(days ? offlineCopy(days) : S)); return true; } catch (e) { console.warn('saving on this device', days, e); }
+  }
+  return false;
+};
 
 let sb = null, session = null, syncing = false, currentNext = null;
 let ui = {forName:null, load:'', reps:8};
@@ -861,23 +872,36 @@ async function sync() {
   syncing = false; save(); renderStatus();
 }
 
+// The database sends at most 1,000 rows at a time, so keep asking until there are no more.
+// Each list needs an order that never ties, or rows could be missed between pages.
+async function allRows(ask) {
+  const PAGE = 1000, out = [];
+  for (;;) {
+    const {data, error} = await ask().range(out.length, out.length + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
+}
 async function fetchAll() {
   if (!sb || !session || !navigator.onLine) return;
+  const before = new Set(S.history.map(r => r.client_id));
   const [ex, tp, log, wo] = await Promise.all([
-    sb.from('exercises').select('id,name,default_unit,primary_muscle,secondary_muscles,notes,load_step').order('id'),
-    sb.from('session_templates').select('session_label,position,exercises(name)').order('position'),
-    sb.from('set_log').select('*').order('workout_date').order('set_number'),
-    sb.from('workouts').select('workout_date,feel')
+    allRows(() => sb.from('exercises').select('id,name,default_unit,primary_muscle,secondary_muscles,notes,load_step').order('id')),
+    allRows(() => sb.from('session_templates').select('session_label,position,exercises(name)').order('position').order('id')),
+    allRows(() => sb.from('set_log').select('*').order('workout_date').order('set_number').order('client_id')),
+    allRows(() => sb.from('workouts').select('workout_date,feel').order('workout_date').order('id'))
   ]);
-  const err = ex.error || tp.error || log.error || wo.error;
-  if (err) throw err;
-  const local = S.exercises.filter(e => e.id == null && !ex.data.some(x => x.name === e.name));
+  const local = S.exercises.filter(e => e.id == null && !ex.some(x => x.name === e.name));
   const dirty = Object.fromEntries(S.exercises.filter(e => e.dirty).map(e => [e.name, e]));
-  S.exercises = [...ex.data.map(e => dirty[e.name] ? {...e, notes:dirty[e.name].notes, load_step:dirty[e.name].load_step, dirty:true} : e), ...local];
+  S.exercises = [...ex.map(e => dirty[e.name] ? {...e, notes:dirty[e.name].notes, load_step:dirty[e.name].load_step, dirty:true} : e), ...local];
   S.templates = {};
-  for (const r of tp.data) (S.templates[r.session_label] ??= []).push(r.exercises.name);
-  if (!S.feelQ.length) S.feel = Object.fromEntries(wo.data.filter(w => w.feel).map(w => [w.workout_date, w.feel]));
-  S.history = log.data.map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)}));
+  for (const r of tp) (S.templates[r.session_label] ??= []).push(r.exercises.name);
+  if (!S.feelQ.length) S.feel = Object.fromEntries(wo.filter(w => w.feel).map(w => [w.workout_date, w.feel]));
+  // A set logged or removed while this was loading isn't in what just arrived, so carry that change over.
+  const now = new Set(S.history.map(r => r.client_id)), got = new Set(log.map(r => r.client_id));
+  const added = S.history.filter(r => !before.has(r.client_id) && !got.has(r.client_id));
+  S.history = [...log.filter(r => !before.has(r.client_id) || now.has(r.client_id)).map(r => ({...r, reps:Number(r.reps), load_value: r.load_value == null ? null : Number(r.load_value)})), ...added];
   save();
   await fetchMore();
 }
@@ -1327,28 +1351,29 @@ S.feel ??= {};
 S.tab = S.timerEnd > Date.now() ? 'gym' : 'home'; S.foodDay = null;
 
 function queue(t, op, payload) { S.q.push(op === 'delete' ? {t, op, id:payload} : {t, op, row:payload}); save(); sync(); }
+let queueSent = 0;
 async function syncQueue() {
   for (const item of [...S.q]) {
     const res = item.op === 'delete' ? await sb.from(item.t).delete().eq(item.key || 'id', item.id) : await sb.from(item.t).upsert(item.row);
-    if (res.error) throw res.error;
+    if (res.error) throw res.error; queueSent++;
     S.q.shift(); save();
   }
 }
 async function fetchMore() {
   if (S.q.length) return; // local changes still waiting: keep them
+  const sent = queueSent;
   const since = new Date(Date.now() - 400 * 86400000).toISOString();
   const [f, l, sl, w, st, sk, wk] = await Promise.all([
-    sb.from('foods').select('*').order('name'),
-    sb.from('food_log').select('*').gte('eaten_at', since).order('eaten_at'),
-    sb.from('sleep_log').select('*').gte('bed_at', since).order('bed_at'),
-    sb.from('body_weight').select('*').order('measured_on'),
-    sb.from('daily_steps').select('day,steps').order('day'),
-    sb.from('food_skip_days').select('day,note').order('day'),
-    sb.from('work_log').select('day,overall,focus,energy,calm,output,note,is_workday').order('day'),
+    allRows(() => sb.from('foods').select('*').order('name').order('id')),
+    allRows(() => sb.from('food_log').select('id,eaten_at,food_id,food_name,grams,nutrients').gte('eaten_at', since).order('eaten_at').order('id')),
+    allRows(() => sb.from('sleep_log').select('id,bed_at,wake_at,wake_assumed').gte('bed_at', since).order('bed_at').order('id')),
+    allRows(() => sb.from('body_weight').select('*').order('measured_on').order('id')),
+    allRows(() => sb.from('daily_steps').select('day,steps').order('day')),
+    allRows(() => sb.from('food_skip_days').select('day,note').order('day')),
+    allRows(() => sb.from('work_log').select('day,overall,focus,energy,calm,output,note,is_workday').order('day')),
   ]);
-  const err = f.error || l.error || sl.error || w.error || st.error || sk.error || wk.error;
-  if (err) throw err;
-  Object.assign(S, {foods:f.data, foodLog:l.data, sleep:sl.data, weights:w.data.map(r => ({...r, kg:Number(r.kg)})), steps:st.data, skipDays:sk.data, work:wk.data});
+  if (S.q.length || queueSent !== sent) return; // something was logged while this was loading: keep it, and load again next time
+  Object.assign(S, {foods:f, foodLog:l, sleep:sl, weights:w.map(r => ({...r, kg:Number(r.kg)})), steps:st, skipDays:sk, work:wk});
   save();
 }
 
